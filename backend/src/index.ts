@@ -9,6 +9,7 @@ import { registerPracticeHandlers } from './socket/practiceHandler';
 import topicsRouter from './routes/topics';
 import scoresRouter from './routes/scores';
 import usersRouter from './routes/users';
+import eventRouter, { ensureEventTable } from './routes/event';
 
 dotenv.config();
 
@@ -28,6 +29,7 @@ app.use(express.json());
 app.use('/api/topics', topicsRouter);
 app.use('/api/scores', scoresRouter);
 app.use('/api/users', usersRouter);
+app.use('/api/event', eventRouter);
 
 app.get('/api/health', (_req, res) => {
   res.json({ status: 'ok', timestamp: new Date().toISOString() });
@@ -52,6 +54,8 @@ io.on('connection', (socket) => {
 });
 
 const PORT = process.env.PORT || 3001;
+ensureEventTable().catch((err) => console.error('event_results table init failed', err));
+
 httpServer.listen(PORT, () => {
   console.log(`🚀 Server running on http://localhost:${PORT}`);
 });

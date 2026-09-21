@@ -8,12 +8,20 @@ import Result from './pages/Result';
 import Stats from './pages/Stats';
 import Ranking from './pages/Ranking';
 import ThemeToggle from './components/ThemeToggle';
+import Event from './pages/Event';
+import EventBoard from './pages/EventBoard';
 
 // 開発時は localhost:3001、本番時はアクセス元と同じホスト
 const SOCKET_URL = import.meta.env.DEV ? 'http://localhost:3001' : window.location.origin;
 
+// イベントモード: ?event=1 で参加者画面、?event=board で投影用ランキング
+const EVENT_PARAM = new URLSearchParams(window.location.search).get('event');
+
 export default function App() {
   const [page, setPage] = useState<AppPage>('lobby');
+  const [eventView, setEventView] = useState<'play' | 'board' | null>(
+    EVENT_PARAM === 'board' ? 'board' : EVENT_PARAM ? 'play' : null
+  );
   const [dark, setDark] = useState(() => localStorage.getItem('theme') !== 'light');
 
   useEffect(() => {
@@ -71,6 +79,14 @@ export default function App() {
   };
 
   const toggle = <ThemeToggle dark={dark} onToggle={() => setDark((d) => !d)} />;
+
+  // イベントモード（通常のロビー/対戦とは独立）
+  if (eventView === 'board') {
+    return <>{toggle}<EventBoard onBack={EVENT_PARAM === 'board' ? undefined : () => setEventView('play')} /></>;
+  }
+  if (eventView === 'play') {
+    return <>{toggle}<Event onViewBoard={() => setEventView('board')} /></>;
+  }
 
   // ランキングはログイン不要で表示可
   if (page === 'ranking') {

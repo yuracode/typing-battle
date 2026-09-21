@@ -27,8 +27,11 @@ npm run build
 
 # バックエンド起動（tsx で直接実行）
 echo ""
-echo "✅ 起動完了！ http://$(hostname -I | awk '{print $1}'):3001 でアクセスできます"
-echo "   先生URL: http://$(hostname -I | awk '{print $1}'):3001/?host=1"
+IP=$(hostname -I | awk '{print $1}')
+echo "✅ 起動完了！ http://${IP}:3001 でアクセスできます"
+echo "   先生URL:            http://${IP}:3001/?host=1"
+echo "   イベント参加者URL:  http://${IP}:3001/?event=1"
+echo "   イベント投影用URL:  http://${IP}:3001/?event=board"
 echo ""
 cd ../backend
 npm run dev

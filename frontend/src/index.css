@@ -21,3 +21,18 @@ body {
 .char-wrong   { @apply text-red-400 bg-red-50 dark:bg-red-900/30 transition-colors duration-75; }
 .char-current { @apply bg-indigo-100 dark:bg-indigo-500/40 border-b-2 border-slate-300 dark:border-slate-500 transition-colors duration-75; }
 .char-pending { @apply text-slate-500 dark:text-slate-400 transition-colors duration-75; }
+
+/* イベントモード：ランク発表アニメーション */
+@keyframes rank-pop {
+  0%   { transform: scale(0.2); opacity: 0; }
+  60%  { transform: scale(1.25); opacity: 1; }
+  80%  { transform: scale(0.95); }
+  100% { transform: scale(1); }
+}
+.rank-pop { animation: rank-pop 0.8s cubic-bezier(0.22, 1, 0.36, 1) both; }
+
+@keyframes fade-in {
+  from { opacity: 0; transform: translateY(8px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+.fade-in { animation: fade-in 0.5s ease-out both; }

@@ -58,3 +58,16 @@ CREATE TABLE IF NOT EXISTS battle_participants (
 CREATE INDEX IF NOT EXISTS idx_scores_user_id ON scores(user_id);
 CREATE INDEX IF NOT EXISTS idx_scores_created_at ON scores(created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_battle_participants_session ON battle_participants(session_id);
+
+-- イベントモード結果テーブル（1人1回の通し記録）
+CREATE TABLE IF NOT EXISTS event_results (
+  id SERIAL PRIMARY KEY,
+  nickname VARCHAR(30) NOT NULL,
+  total_score INTEGER NOT NULL,
+  rank VARCHAR(1) NOT NULL CHECK (rank IN ('S', 'A', 'B', 'C')),
+  typed_chars INTEGER NOT NULL DEFAULT 0,
+  mistakes INTEGER NOT NULL DEFAULT 0,
+  steps JSONB NOT NULL DEFAULT '[]',
+  created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_event_results_score ON event_results(total_score DESC);

@@ -16,6 +16,8 @@ interface Props {
   onComplete: (wpm: number, accuracy: number, durationMs?: number, mistakes?: number, typedChars?: number) => void;
   disabled?: boolean;
   startTime: number | null;
+  /** large: イベント用の大画面表示（文字を大きく・次に打つキーを強調） */
+  size?: 'normal' | 'large';
 }
 
 function calcWpm(charCount: number, elapsedMs: number): number {
@@ -37,7 +39,9 @@ export default function TypingInput({
   onComplete,
   disabled,
   startTime,
+  size = 'normal',
 }: Props) {
+  const large = size === 'large';
   const inputRef = useRef<HTMLInputElement>(null);
 
   // romaji モード
@@ -223,9 +227,9 @@ export default function TypingInput({
     <div className="space-y-3" onClick={() => inputRef.current?.focus()}>
       {/* テキスト表示 */}
       {mode === 'romaji' && engine ? (
-        <RomajiDisplay engine={engine} flash={false} />
+        <RomajiDisplay engine={engine} flash={false} large={large} />
       ) : (
-        <DirectDisplay target={target} position={direct.position} flash={direct.flash} />
+        <DirectDisplay target={target} position={direct.position} flash={direct.flash} large={large} />
       )}
 
       {/* キー入力 / IME 取り込み用 input */}
@@ -244,7 +248,7 @@ export default function TypingInput({
         spellCheck={false}
         aria-label="タイピング入力"
         className={
-          mode === 'direct'
+          mode === 'direct' && !large
             ? `w-full px-3 py-2 rounded-lg font-mono text-base outline-none transition-colors bg-slate-100 dark:bg-slate-700 text-slate-700 dark:text-slate-200 border ${
                 isComposing
                   ? 'border-sky-400 dark:border-sky-500 ring-2 ring-sky-200 dark:ring-sky-900'
@@ -266,7 +270,9 @@ export default function TypingInput({
       {/* フォーカス案内 */}
       {!disabled && (
         <p className="text-slate-400 dark:text-slate-500 text-xs text-center">
-          {mode === 'direct'
+          {large
+            ? '黄色の枠の文字を打とう'
+            : mode === 'direct'
             ? '英数字は直接判定／日本語は IME で変換確定すると自動判定されます'
             : 'クリックまたはフォーカスしてから入力してください'}
         </p>
@@ -276,8 +282,10 @@ export default function TypingInput({
 }
 
 // ─── ローマ字モード表示 ───
-function RomajiDisplay({ engine }: { engine: EngineState; flash: boolean }) {
+function RomajiDisplay({ engine, large }: { engine: EngineState; flash: boolean; large?: boolean }) {
   const { tokens, tokenIdx, buffer } = engine;
+
+  if (large) return <RomajiDisplayLarge engine={engine} />;
 
   return (
     <div className="bg-white dark:bg-slate-800 rounded-lg p-4 space-y-3">
@@ -324,16 +332,99 @@ function RomajiDisplay({ engine }: { engine: EngineState; flash: boolean }) {
   );
 }
 
+/** 最短のローマ字パターン（未入力トークンの表示用） */
+function shortestPattern(token: EngineState['tokens'][number]): string {
+  return [...token.patterns].sort((a, b) => a.length - b.length)[0] ?? '';
+}
+
+// ─── ローマ字モード大画面表示（イベント用）───
+function RomajiDisplayLarge({ engine }: { engine: EngineState }) {
+  const { tokens, tokenIdx, buffer } = engine;
+  const current = tokenIdx < tokens.length ? tokens[tokenIdx] : null;
+  const hint = current ? getHint(current, buffer) : { typed: '', remaining: '' };
+  const nextKey = hint.remaining.charAt(0);
+  const afterNext = hint.remaining.slice(1);
+
+  return (
+    <div className="bg-white dark:bg-slate-800 rounded-lg px-4 py-6 space-y-5 select-none">
+      {/* かな（大） */}
+      <div className="flex flex-wrap justify-center gap-1 text-5xl sm:text-6xl leading-snug font-sans font-bold">
+        {tokens.map((token, i) => {
+          if (i < tokenIdx) {
+            return <span key={i} className="text-green-400">{token.kana}</span>;
+          }
+          if (i === tokenIdx) {
+            return (
+              <span key={i} className="text-slate-900 dark:text-white bg-yellow-300/70 dark:bg-yellow-400/40 rounded-md px-1 border-b-4 border-yellow-400">
+                {token.kana}
+              </span>
+            );
+          }
+          return <span key={i} className="text-slate-400 dark:text-slate-500">{token.kana}</span>;
+        })}
+      </div>
+
+      {/* ローマ字（大）: 打った分 / 次に打つキー / 残り */}
+      <div className="flex flex-wrap justify-center items-baseline gap-x-2 gap-y-2 font-mono text-4xl sm:text-5xl tracking-wider">
+        {tokens.map((token, i) => {
+          if (i < tokenIdx) {
+            return <span key={i} className="text-green-400">{shortestPattern(token)}</span>;
+          }
+          if (i === tokenIdx) {
+            return (
+              <span key={i} className="inline-flex items-baseline">
+                <span className="text-green-400">{hint.typed}</span>
+                {nextKey && (
+                  <span className="mx-0.5 inline-flex items-center justify-center min-w-[1.4em] rounded-lg bg-yellow-400 text-slate-900 font-bold shadow-lg shadow-yellow-400/40 animate-pulse">
+                    {nextKey}
+                  </span>
+                )}
+                <span className="text-slate-500 dark:text-slate-300">{afterNext}</span>
+              </span>
+            );
+          }
+          return <span key={i} className="text-slate-400 dark:text-slate-500">{shortestPattern(token)}</span>;
+        })}
+      </div>
+    </div>
+  );
+}
+
 // ─── ダイレクトモード表示（コードなど）───
 function DirectDisplay({
   target,
   position,
   flash,
+  large,
 }: {
   target: string;
   position: number;
   flash: boolean;
+  large?: boolean;
 }) {
+  if (large) {
+    return (
+      <div
+        className={`font-mono text-6xl sm:text-7xl font-bold tracking-widest text-center leading-snug bg-white dark:bg-slate-800 rounded-lg px-4 py-8 select-none whitespace-pre-wrap transition-colors duration-75 ${
+          flash ? 'bg-red-100/80 dark:bg-red-900/40' : ''
+        }`}
+        style={{ fontVariantLigatures: 'none' }}
+      >
+        {target.split('').map((char, i) => {
+          let cls = 'text-slate-400 dark:text-slate-500';
+          if (i < position) cls = 'text-green-400';
+          else if (i === position)
+            cls = 'text-slate-900 bg-yellow-400 rounded-lg px-1 shadow-lg shadow-yellow-400/40 animate-pulse';
+          return (
+            <span key={i} className={`inline-block ${cls}`}>
+              {char === ' ' ? '\u00A0' : char}
+            </span>
+          );
+        })}
+      </div>
+    );
+  }
+
   return (
     <div
       className={`font-mono text-xl leading-relaxed bg-white dark:bg-slate-800 rounded-lg p-4 select-none whitespace-pre-wrap transition-colors duration-75 ${
