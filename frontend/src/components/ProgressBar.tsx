@@ -19,7 +19,7 @@ export default function ProgressBar({ players, myNickname, totalTopics = 1 }: Pr
       {sorted.map((p, i) => {
         const completed = p.completedCount ?? 0;
         const overallPct = totalTopics > 1
-          ? Math.round((completed + p.progress / 100) / totalTopics * 100)
+          ? Math.round((completed + (p.finished ? 0 : p.progress / 100)) / totalTopics * 100)
           : p.progress;
 
         return (

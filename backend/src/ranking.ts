@@ -6,7 +6,7 @@ export const MIN_CHARS_FOR_ACCURACY = 200;
 export const MIN_CHARS_FOR_KPM = 20;
 
 const TOP = 30;
-const TZ = 'Asia/Tokyo'; // DB は UTC なので、日付の区切りは日本時間で計算する
+export const TZ = 'Asia/Tokyo'; // DB は UTC なので、日付の区切りは日本時間で計算する
 
 const SORTS = ['chars', 'kpm', 'accuracy', 'wins'] as const;
 const PERIODS = ['today', 'week', 'all'] as const;
@@ -26,8 +26,10 @@ export interface RankingRow {
 const pick = <T extends string>(allowed: readonly T[], value: unknown, fallback: T): T =>
   allowed.includes(value as T) ? (value as T) : fallback;
 
+export const parsePeriod = (value: unknown): Period => pick(PERIODS, value, 'all');
+
 /** 集計期間の条件（週は月曜始まり） */
-function since(column: string, period: Period): string {
+export function since(column: string, period: Period): string {
   if (period === 'all') return 'TRUE';
   const unit = period === 'today' ? 'day' : 'week';
   return `${column} >= date_trunc('${unit}', NOW() AT TIME ZONE '${TZ}') AT TIME ZONE '${TZ}'`;
@@ -66,7 +68,7 @@ function winsSql(period: Period): string {
 /** 上位30位までと、圏外でも自分の行を返す */
 export async function fetchRanking(params: { sort?: unknown; period?: unknown; language?: unknown; userId?: unknown }) {
   const sort = pick(SORTS, params.sort, 'chars');
-  const period = pick(PERIODS, params.period, 'all');
+  const period = parsePeriod(params.period);
   const language = pick(LANGUAGES, params.language, 'all');
   const userId = typeof params.userId === 'string' ? params.userId : '';
 

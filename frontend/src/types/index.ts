@@ -58,4 +58,4 @@ export interface BattleRanking {
   kpm: number;
 }
 
-export type AppPage = 'lobby' | 'practice' | 'battle' | 'result' | 'stats' | 'ranking';
+export type AppPage = 'lobby' | 'practice' | 'battle' | 'result' | 'stats' | 'ranking' | 'topics';

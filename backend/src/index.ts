@@ -6,7 +6,7 @@ import dotenv from 'dotenv';
 import path from 'path';
 import { registerBattleHandlers } from './socket/battleHandler';
 import { registerPracticeHandlers } from './socket/practiceHandler';
-import topicsRouter from './routes/topics';
+import topicsRouter, { ensureTopicColumns } from './routes/topics';
 import scoresRouter from './routes/scores';
 import usersRouter from './routes/users';
 import hostRouter from './routes/host';
@@ -58,6 +58,17 @@ io.on('connection', (socket) => {
 
 const PORT = process.env.PORT || 3001;
 ensureEventTable().catch((err) => console.error('event_results table init failed', err));
+
+/** お題の列がないと出題できないので、DBの起動を待って成功するまで繰り返す */
+async function migrateTopics() {
+  try {
+    await ensureTopicColumns();
+  } catch (err) {
+    console.error('topics テーブルの更新に失敗。3秒後に再試行します', err);
+    setTimeout(migrateTopics, 3000);
+  }
+}
+void migrateTopics();
 
 httpServer.listen(PORT, () => {
   console.log(`🚀 Server running on http://localhost:${PORT}`);

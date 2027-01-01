@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { pool } from '../db/client';
 import { requireHost } from '../hostAuth';
+import { exportDetail, exportSummary } from '../exportCsv';
 import { deleteAllRecords, fetchBattleHistory, fetchRanking } from '../ranking';
 
 const router = Router();
@@ -39,6 +40,17 @@ router.get('/ranking', async (req, res) => {
     res.json(await fetchRanking(req.query));
   } catch (err) {
     console.error('ランキングの取得に失敗', err);
+    res.status(500).json({ error: 'DB error' });
+  }
+});
+
+// 成績のCSV出力（先生用）?kind=summary|detail &period=today|week|all
+router.get('/export', requireHost, async (req, res) => {
+  try {
+    const csv = await (req.query.kind === 'detail' ? exportDetail : exportSummary)(req.query.period);
+    res.type('text/csv; charset=utf-8').set('Cache-Control', 'no-store').send(csv);
+  } catch (err) {
+    console.error('CSV出力に失敗', err);
     res.status(500).json({ error: 'DB error' });
   }
 });

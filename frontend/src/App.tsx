@@ -7,6 +7,7 @@ import Battle from './pages/Battle';
 import Result from './pages/Result';
 import Stats from './pages/Stats';
 import Ranking from './pages/Ranking';
+import Topics from './pages/Topics';
 import HostGate from './components/HostGate';
 import { isHostUrl } from './utils/hostPin';
 import ThemeToggle from './components/ThemeToggle';
@@ -100,8 +101,13 @@ function Main() {
     return <>{toggle}<Ranking userId={userId ?? undefined} onBack={() => setPage('lobby')} /></>;
   }
 
+  // お題の管理は先生専用（各APIもサーバー側でPINを確認する）
+  if (page === 'topics' && isHostUrl()) {
+    return <>{toggle}<Topics onBack={() => setPage('lobby')} /></>;
+  }
+
   if (page === 'lobby' || !nickname || !userId || !socketRef.current) {
-    return <>{toggle}<Lobby onEnter={handleEnter} onViewRanking={() => setPage('ranking')} /></>;
+    return <>{toggle}<Lobby onEnter={handleEnter} onViewRanking={() => setPage('ranking')} onManageTopics={() => setPage('topics')} /></>;
   }
 
   if (page === 'stats') {
@@ -137,5 +143,5 @@ function Main() {
     return <>{toggle}<Result rankings={rankings} nickname={nickname} onReturnLobby={handleBackToLobby} /></>;
   }
 
-  return <>{toggle}<Lobby onEnter={handleEnter} onViewRanking={() => setPage('ranking')} /></>;
+  return <>{toggle}<Lobby onEnter={handleEnter} onViewRanking={() => setPage('ranking')} onManageTopics={() => setPage('topics')} /></>;
 }

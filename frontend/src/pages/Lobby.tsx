@@ -1,15 +1,17 @@
 import { useState } from 'react';
 import { AppPage } from '../types';
+import CsvExport from '../components/CsvExport';
 import { hostHeaders, isHostUrl } from '../utils/hostPin';
 
 interface Props {
   onEnter: (nickname: string, page: AppPage) => void;
   onViewRanking: () => void;
+  onManageTopics: () => void;
 }
 
 const STORAGE_KEY = 'typing_battle_nickname';
 
-export default function Lobby({ onEnter, onViewRanking }: Props) {
+export default function Lobby({ onEnter, onViewRanking, onManageTopics }: Props) {
   const isHost = isHostUrl();
   const [nickname, setNickname] = useState(() => localStorage.getItem(STORAGE_KEY) ?? '');
   const [error, setError] = useState('');
@@ -106,6 +108,14 @@ export default function Lobby({ onEnter, onViewRanking }: Props) {
         {isHost && (
           <div className="border-t border-slate-200 dark:border-slate-700 pt-6 space-y-3">
             <p className="text-xs text-slate-400 dark:text-slate-500 text-center">先生メニュー</p>
+            <button
+              onClick={onManageTopics}
+              className="w-full bg-slate-100 dark:bg-slate-700 hover:bg-slate-200 dark:hover:bg-slate-600 text-slate-700 dark:text-slate-300 font-medium py-3 px-6
+                         rounded-xl transition-colors text-sm"
+            >
+              📝 お題を追加・管理する
+            </button>
+            <CsvExport />
             {deleteStatus !== 'confirm' ? (
               <button
                 onClick={() => setDeleteStatus('confirm')}

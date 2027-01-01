@@ -15,7 +15,7 @@ function engine(kana: string, keys: string) {
 test.each([
   ['りんご', 'ringo'], ['りんご', 'rinngo'], ['おんがく', 'onngaku'],
   ['ほんをよみます', 'honnwoyomimasu'], ['こんにちは', 'konnnichiha'], ['ほん', 'honn'],
-  ['さんぽ', 'saxnpo'], ['しんぶん', 'shinnbunn'],
+  ['さんぽ', 'saxnpo'], ['ヴァイオリン', 'vaiorinn'], ['サーヴ', 'sa-vu'], ['しんぶん', 'shinnbunn'],
 ])('%s を %s と打ってもミスにならない', (kana, keys) => {
   expect(engine(kana, keys)).toEqual({ mistakes: 0, done: true });
 });

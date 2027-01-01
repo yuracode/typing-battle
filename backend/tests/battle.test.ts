@@ -83,7 +83,7 @@ async function start(host: Socket, timeLimit: number) {
 }
 
 test.each([
-  'join_battle', 'typing_progress', 'typing_complete', 'practice:start', 'practice:complete',
+  'join_battle', 'typing_progress', 'typing_complete', 'skip_topic', 'practice:start', 'practice:complete',
 ])('%s に不正なデータが来てもサーバーは動き続ける', async (event) => {
   const bad = await client();
   bad.emit(event); // 引数なし
@@ -255,4 +255,41 @@ test('対戦結果を保存する。保存に失敗しても結果は届く', as
   expect((await end).rankings).toHaveLength(1);
   await join('b'); // サーバーは動き続けている
   expect(mocks.dbQuery.mock.lastCall![0]).toContain('INSERT INTO battle_sessions');
+});
+
+test('スキップ: 10秒後から使え、打った分は残るが完了数には入らない', async () => {
+  const host = await join('host', true);
+  const student = await join('student');
+  await start(host, 60);
+  await vi.advanceTimersByTimeAsync(5000);
+  const rejected = next(student, 'skip_rejected');
+  student.emit('skip_topic', { typedChars: 3, mistakes: 1 });
+  await rejected;
+
+  await vi.advanceTimersByTimeAsync(5000);
+  let moved = next(student, 'next_topic');
+  student.emit('skip_topic', { typedChars: 3, mistakes: 1 });
+  expect((await moved).topicIndex).toBe(1);
+
+  // 連続では使えない。次のお題でも10秒待つ
+  const again = next(student, 'skip_rejected');
+  student.emit('skip_topic', { typedChars: 0, mistakes: 0 });
+  await again;
+
+  // 送られた値がおかしくても、最後の途中経過を使って先へ進む
+  await vi.advanceTimersByTimeAsync(10_000);
+  const progress = next(host, 'progress_update');
+  student.emit('typing_progress', { progress: 30, typedChars: 2, mistakes: 0 });
+  await progress;
+  moved = next(student, 'next_topic');
+  student.emit('skip_topic', { typedChars: 99_999 });
+  expect((await moved).topicIndex).toBe(2);
+
+  // 最後のお題をスキップすると完了になり、全員終われば対戦も終わる
+  await vi.advanceTimersByTimeAsync(10_000);
+  const end = next(host, 'battle_end');
+  student.emit('skip_topic', { typedChars: 1, mistakes: 0 });
+  expect((await end).rankings[0]).toMatchObject({ typedChars: 6, accuracy: 86, completedCount: 0, finished: true });
+  const scoreInserts = mocks.dbQuery.mock.calls.filter(([sql]) => sql.includes('INSERT INTO scores'));
+  expect(scoreInserts).toHaveLength(0);
 });

@@ -12,7 +12,7 @@ export function registerPracticeHandlers(_io: Server, socket: Socket) {
       if (topicId) {
         rows = await query('SELECT * FROM topics WHERE id = $1', [topicId]);
       } else {
-        rows = await query('SELECT * FROM topics ORDER BY RANDOM() LIMIT 1');
+        rows = await query('SELECT * FROM topics WHERE enabled ORDER BY RANDOM() LIMIT 1');
       }
       if (rows.length === 0) {
         socket.emit('practice:error', { message: 'お題がありません' });

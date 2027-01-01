@@ -34,6 +34,8 @@ interface BattleSession {
 
 const SESSION_KEY = 'battle:session';
 const TIME_LIMIT = 180;
+/** お題が出てからスキップできるようになるまでの時間（frontend/src/pages/Battle.tsx と合わせる） */
+const SKIP_AFTER_MS = 10_000;
 
 // 進行中の対戦の制限時間タイマー（対戦終了時に必ず解除する）
 let battleTimer: NodeJS.Timeout | null = null;
@@ -195,12 +197,11 @@ export function registerBattleHandlers(io: Server, socket: Socket) {
       const chosenLimit = VALID_LIMITS.includes(requestedTimeLimit ?? 0) ? requestedTimeLimit! : TIME_LIMIT;
       session.timeLimit = chosenLimit;
 
-      const conditions: string[] = [];
+      const conditions: string[] = ['enabled'];
       const params: string[] = [];
       if (topicFilter?.type)     { conditions.push(`type = $${params.length + 1}`);     params.push(topicFilter.type); }
       if (topicFilter?.language) { conditions.push(`language = $${params.length + 1}`); params.push(topicFilter.language); }
-      const where = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
-      const result = await pool.query(`SELECT * FROM topics ${where}`, params);
+      const result = await pool.query(`SELECT * FROM topics WHERE ${conditions.join(' AND ')}`, params);
 
       if (result.rows.length === 0) {
         socket.emit('battle_error', { message: '該当するお題がありません' });
@@ -319,30 +320,33 @@ export function registerBattleHandlers(io: Server, socket: Socket) {
         console.error('対戦スコアの保存に失敗', err);
       }
 
-      const nextIndex = player.topicIndex + 1;
+      await advanceTopic(io, socket, session, player);
+    });
+  });
 
-      if (nextIndex < session.topics.length) {
-        // 次の問題へ
-        player.topicIndex = nextIndex;
-        player.progress = 0;
-        await saveSession(session);
-        socket.emit('next_topic', {
-          topic: session.topics[nextIndex],
-          topicIndex: nextIndex,
-          totalTopics: session.topics.length,
-        });
-        io.to('battle_room').emit('progress_update', { players: Object.values(session.players) });
-      } else {
-        // 全問完了
-        player.finished = true;
-        player.progress = 100;
-        player.finishedAt = Date.now();
-        await saveSession(session);
-        io.to('battle_room').emit('progress_update', { players: Object.values(session.players) });
+  // スキップ：打った分は合計に残すが、完了数には数えず成績にも保存しない
+  safeOn(socket, 'skip_topic', async ({ typedChars, mistakes }: { typedChars: number; mistakes: number }) => {
+    await withSessionLock(async () => {
+      const session = await getSession();
+      if (!session || session.status !== 'active') return;
+      const player = session.players[socket.id];
+      if (!player || player.finished) return;
 
-        const allFinished = Object.values(session.players).every((p) => p.finished);
-        if (allFinished) await endBattle(io, session);
+      // 簡単な書き出しだけ打って次々に飛ばすのを防ぐ
+      if (Date.now() - player.topicStartedAt < SKIP_AFTER_MS) {
+        socket.emit('skip_rejected');
+        return;
       }
+
+      // 値がおかしければ、最後に受け付けた途中経過を使う（スキップ自体は通して学生を止めない）
+      const valid = isValidTyping(session, player, typedChars, mistakes);
+      player.typedChars += valid ? typedChars : player.currentTypedChars;
+      player.mistakes += valid ? mistakes : player.currentMistakes;
+      player.currentTypedChars = 0;
+      player.currentMistakes = 0;
+      player.topicStartedAt = Date.now();
+      updateStats(session, player);
+      await advanceTopic(io, socket, session, player);
     });
   });
 
@@ -371,6 +375,30 @@ export function registerBattleHandlers(io: Server, socket: Socket) {
       }
     });
   });
+}
+
+/** 次のお題へ進める。最後のお題なら完了にし、全員終わっていれば対戦を終える */
+async function advanceTopic(io: Server, socket: Socket, session: BattleSession, player: Player) {
+  const nextIndex = player.topicIndex + 1;
+  const isLast = nextIndex >= session.topics.length;
+  if (isLast) {
+    player.finished = true;
+    player.progress = 100;
+    player.finishedAt = Date.now();
+  } else {
+    player.topicIndex = nextIndex;
+    player.progress = 0;
+  }
+  await saveSession(session);
+  if (!isLast) {
+    socket.emit('next_topic', {
+      topic: session.topics[nextIndex],
+      topicIndex: nextIndex,
+      totalTopics: session.topics.length,
+    });
+  }
+  io.to('battle_room').emit('progress_update', { players: Object.values(session.players) });
+  if (isLast && Object.values(session.players).every((p) => p.finished)) await endBattle(io, session);
 }
 
 async function endBattle(io: Server, session: BattleSession) {

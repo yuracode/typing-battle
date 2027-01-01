@@ -16,6 +16,9 @@ interface Props {
   onFinish: (rankings: BattleRanking[]) => void;
 }
 
+/** お題が出てからスキップできるまでの秒数（backend/src/socket/battleHandler.ts と合わせる） */
+const SKIP_AFTER_SEC = 10;
+
 type Phase = 'lobby' | 'countdown' | 'battle' | 'done';
 
 export default function Battle({ socket, nickname, userId, onBack, onFinish }: Props) {
@@ -36,8 +39,8 @@ export default function Battle({ socket, nickname, userId, onBack, onFinish }: P
   const [elapsed, setElapsed] = useState(0);
   const battleStartTimeRef = useRef<number | null>(null);
   const [myFinished, setMyFinished] = useState(false);
-  const totalTypedCharsRef = useRef(0);
-  const currentProblemCharsRef = useRef(0);
+  // 現在のお題の打鍵状況（スキップ時に送る）
+  const currentTypingRef = useRef({ typedChars: 0, mistakes: 0 });
 
   const doJoin = () =>
     socket.emit('join_battle', { nickname, userId, isHost, ...(isHost && { hostPin: getHostPin() }) });
@@ -69,8 +72,7 @@ export default function Battle({ socket, nickname, userId, onBack, onFinish }: P
       battleStartTimeRef.current = now - elapsedMs; // 途中から戻った場合も残り時間を合わせる
       setStartTime(now);
       setMyFinished(false);
-      totalTypedCharsRef.current = 0;
-      currentProblemCharsRef.current = 0;
+      currentTypingRef.current = { typedChars: 0, mistakes: 0 };
     });
 
     // 次の問題
@@ -80,8 +82,10 @@ export default function Battle({ socket, nickname, userId, onBack, onFinish }: P
       setTotalTopics(tt);
       setMyFinished(false);
       setStartTime(Date.now());
-      currentProblemCharsRef.current = 0;
+      currentTypingRef.current = { typedChars: 0, mistakes: 0 };
     });
+
+    socket.on('skip_rejected', () => setMyFinished(false));
 
     socket.on('progress_update', ({ players: pl }: { players: PlayerProgress[] }) => {
       setPlayers(pl);
@@ -99,6 +103,7 @@ export default function Battle({ socket, nickname, userId, onBack, onFinish }: P
       socket.off('battle_countdown');
       socket.off('battle_start');
       socket.off('next_topic');
+      socket.off('skip_rejected');
       socket.off('progress_update');
       socket.off('battle_end');
     };
@@ -117,6 +122,7 @@ export default function Battle({ socket, nickname, userId, onBack, onFinish }: P
 
   const lastProgressRef = useRef<number>(0);
   const handleProgress = (progress: number, _wpm: number, typedChars: number, mistakes: number) => {
+    currentTypingRef.current = { typedChars, mistakes };
     const now = Date.now();
     if (now - lastProgressRef.current < 200) return;
     lastProgressRef.current = now;
@@ -126,9 +132,13 @@ export default function Battle({ socket, nickname, userId, onBack, onFinish }: P
   const handleComplete = (_wpm: number, _accuracy: number, durationMs?: number, mistakes?: number, typedChars?: number) => {
     if (myFinished) return;
     setMyFinished(true); // 次の問題が届くまで一時的に無効化
-    totalTypedCharsRef.current += typedChars ?? 0;
-    currentProblemCharsRef.current = 0;
     socket.emit('typing_complete', { typedChars: typedChars ?? 0, mistakes: mistakes ?? 0, durationMs: durationMs ?? 0 });
+  };
+
+  const handleSkip = () => {
+    if (myFinished) return;
+    setMyFinished(true);
+    socket.emit('skip_topic', currentTypingRef.current);
   };
 
   const handleStartBattle = () => {
@@ -147,6 +157,9 @@ export default function Battle({ socket, nickname, userId, onBack, onFinish }: P
     : '';
 
   const remaining = Math.max(0, timeLimit - elapsed);
+
+  // elapsed の更新（1秒ごと）に合わせて数え直される
+  const skipWait = startTime ? Math.max(0, Math.ceil(SKIP_AFTER_SEC - (Date.now() - startTime) / 1000)) : SKIP_AFTER_SEC;
 
   // 問題番号バッジ
   const topicBadge = totalTopics > 1
@@ -310,6 +323,7 @@ export default function Battle({ socket, nickname, userId, onBack, onFinish }: P
               )}
 
               <TypingInput
+                key={currentTopicIndex}
                 mode={typingMode}
                 target={targetText}
                 onProgress={handleProgress}
@@ -317,6 +331,15 @@ export default function Battle({ socket, nickname, userId, onBack, onFinish }: P
                 disabled={myFinished}
                 startTime={startTime}
               />
+              <div className="flex justify-end">
+                <button
+                  onClick={handleSkip}
+                  disabled={myFinished || skipWait > 0}
+                  className="text-sm font-bold px-4 py-2 rounded-lg transition-colors bg-slate-200 dark:bg-slate-600 hover:bg-slate-300 dark:hover:bg-slate-500 text-slate-700 dark:text-slate-200 disabled:opacity-50 disabled:cursor-not-allowed"
+                >
+                  ⏭ スキップ{!myFinished && skipWait > 0 && `（あと${skipWait}秒）`}
+                </button>
+              </div>
             </div>
             <div className="bg-white dark:bg-slate-800 rounded-2xl p-6">
               <h3 className="font-bold text-slate-700 dark:text-slate-300 mb-4">🏆 リアルタイム順位</h3>

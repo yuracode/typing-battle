@@ -14,6 +14,8 @@ CREATE TABLE IF NOT EXISTS topics (
   furigana TEXT,         -- カタカナ表記
   romaji TEXT,           -- ローマ字表記
   difficulty SMALLINT DEFAULT 2 CHECK (difficulty BETWEEN 1 AND 5),
+  enabled BOOLEAN NOT NULL DEFAULT TRUE,   -- 出題するか
+  custom BOOLEAN NOT NULL DEFAULT FALSE,   -- 先生が画面から追加したお題か
   created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
 );
 
