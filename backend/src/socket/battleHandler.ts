@@ -1,6 +1,7 @@
 import { Server, Socket } from 'socket.io';
 import { redis } from '../redis/client';
 import { pool } from '../db/client';
+import { safeOn } from './safeOn';
 
 interface Player {
   userId: string;
@@ -27,6 +28,14 @@ interface BattleSession {
 
 const SESSION_KEY = 'battle:session';
 const TIME_LIMIT = 180;
+
+// 進行中の対戦の制限時間タイマー（対戦終了時に必ず解除する）
+let battleTimer: NodeJS.Timeout | null = null;
+
+/** 途中から画面に入る人に渡す、開始からの経過時間 */
+function elapsedMs(session: BattleSession): number {
+  return session.startTime ? Date.now() - session.startTime : 0;
+}
 
 // ── セッション操作の直列化ミューテックス ──
 // Node.js は単一スレッドだが await で制御が戻るため、
@@ -62,7 +71,7 @@ async function saveSession(session: BattleSession): Promise<void> {
 
 export function registerBattleHandlers(io: Server, socket: Socket) {
   // ロビー参加
-  socket.on('join_battle', async ({ nickname, userId, isHost = false }: { nickname: string; userId: string; isHost?: boolean }) => {
+  safeOn(socket, 'join_battle', async ({ nickname, userId, isHost = false }: { nickname: string; userId: string; isHost?: boolean }) => {
     await withSessionLock(async () => {
       let session = await getSession();
       const roomSize = (await io.in('battle_room').fetchSockets()).length;
@@ -78,8 +87,22 @@ export function registerBattleHandlers(io: Server, socket: Socket) {
         };
       }
 
-      // 対戦中でも同じ userId のプレイヤーなら再接続を許可
       if (session.status === 'active') {
+        // 先生は対戦中でも観戦に戻れる（リロード後も強制終了できるように）
+        if (isHost) {
+          await socket.join('battle_room');
+          socket.emit('battle_joined', { sessionId: session.sessionId });
+          socket.emit('battle_start', {
+            topic: session.topics[0],
+            totalTopics: session.topics.length,
+            timeLimit: session.timeLimit,
+            elapsedMs: elapsedMs(session),
+          });
+          socket.emit('progress_update', { players: Object.values(session.players) });
+          return;
+        }
+
+        // 同じ userId のプレイヤーなら再接続を許可
         const existingEntry = Object.entries(session.players).find(([, p]) => p.userId === userId);
         if (existingEntry) {
           // 旧 socket.id のデータを新 socket.id へ移行
@@ -96,6 +119,7 @@ export function registerBattleHandlers(io: Server, socket: Socket) {
             topic: currentTopic,
             totalTopics: session.topics.length,
             timeLimit: session.timeLimit,
+            elapsedMs: elapsedMs(session),
           });
           if (playerData.topicIndex > 0) {
             socket.emit('next_topic', {
@@ -132,7 +156,7 @@ export function registerBattleHandlers(io: Server, socket: Socket) {
   });
 
   // 対戦開始
-  socket.on('start_battle', async ({ topicFilter, timeLimit: requestedTimeLimit }: { topicFilter?: { type?: string; language?: string }; timeLimit?: number } = {}) => {
+  safeOn(socket, 'start_battle', async ({ topicFilter, timeLimit: requestedTimeLimit }: { topicFilter?: { type?: string; language?: string }; timeLimit?: number }) => {
     // カウントダウン前のセットアップのみロック内で行う
     const sessionSnapshot = await withSessionLock(async () => {
       const session = await getSession();
@@ -184,19 +208,21 @@ export function registerBattleHandlers(io: Server, socket: Socket) {
       });
 
       // 制限時間で強制終了
-      setTimeout(async () => {
-        await withSessionLock(async () => {
+      if (battleTimer) clearTimeout(battleTimer);
+      battleTimer = setTimeout(() => {
+        withSessionLock(async () => {
           const current = await getSession();
-          if (current && current.status === 'active') {
+          // 別の対戦が始まっていたら何もしない
+          if (current && current.status === 'active' && current.sessionId === session.sessionId) {
             await endBattle(io, current);
           }
-        });
+        }).catch((err) => console.error('制限時間での終了処理に失敗', err));
       }, session.timeLimit * 1000);
     });
   });
 
   // ホストによる強制終了
-  socket.on('force_end_battle', async () => {
+  safeOn(socket, 'force_end_battle', async () => {
     await withSessionLock(async () => {
       const session = await getSession();
       if (!session || session.status !== 'active') return;
@@ -205,7 +231,7 @@ export function registerBattleHandlers(io: Server, socket: Socket) {
   });
 
   // タイピング進捗更新
-  socket.on('typing_progress', async ({ progress, wpm, typedChars }: { progress: number; wpm: number; typedChars?: number }) => {
+  safeOn(socket, 'typing_progress', async ({ progress, wpm, typedChars }: { progress: number; wpm: number; typedChars?: number }) => {
     await withSessionLock(async () => {
       const session = await getSession();
       if (!session || session.status !== 'active') return;
@@ -223,7 +249,7 @@ export function registerBattleHandlers(io: Server, socket: Socket) {
   });
 
   // 1問完了
-  socket.on('typing_complete', async ({ wpm, accuracy, typedChars, durationMs }: { wpm: number; accuracy: number; typedChars?: number; durationMs?: number }) => {
+  safeOn(socket, 'typing_complete', async ({ wpm, accuracy, typedChars, durationMs }: { wpm: number; accuracy: number; typedChars?: number; durationMs?: number }) => {
     await withSessionLock(async () => {
       const session = await getSession();
       if (!session || session.status !== 'active') return;
@@ -238,12 +264,16 @@ export function registerBattleHandlers(io: Server, socket: Socket) {
       player.typedChars += typedChars ?? 0;
       player.currentTypedChars = 0;
 
-      // DB に保存
+      // DB に保存（失敗しても対戦は続行する。ここで止まると次の問題が届かず入力できなくなる）
       const currentTopic = session.topics[player.topicIndex];
-      await pool.query(
-        `INSERT INTO scores (user_id, topic_id, mode, wpm, accuracy, typed_chars, duration_ms) VALUES ($1, $2, 'battle', $3, $4, $5, $6)`,
-        [player.userId, currentTopic.id, wpm, accuracy, typedChars ?? 0, durationMs ?? 0]
-      );
+      try {
+        await pool.query(
+          `INSERT INTO scores (user_id, topic_id, mode, wpm, accuracy, typed_chars, duration_ms) VALUES ($1, $2, 'battle', $3, $4, $5, $6)`,
+          [player.userId, currentTopic.id, wpm, accuracy, typedChars ?? 0, durationMs ?? 0]
+        );
+      } catch (err) {
+        console.error('対戦スコアの保存に失敗', err);
+      }
 
       const nextIndex = player.topicIndex + 1;
 
@@ -273,7 +303,7 @@ export function registerBattleHandlers(io: Server, socket: Socket) {
   });
 
   // 切断処理
-  socket.on('disconnect', async () => {
+  safeOn(socket, 'disconnect', async () => {
     await withSessionLock(async () => {
       const session = await getSession();
       if (!session) return;
@@ -300,6 +330,10 @@ export function registerBattleHandlers(io: Server, socket: Socket) {
 }
 
 async function endBattle(io: Server, session: BattleSession) {
+  if (battleTimer) {
+    clearTimeout(battleTimer);
+    battleTimer = null;
+  }
   session.status = 'finished';
   await saveSession(session);
 

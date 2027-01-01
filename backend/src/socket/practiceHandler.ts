@@ -1,9 +1,10 @@
 import { Server, Socket } from 'socket.io';
 import { query } from '../db/client';
+import { safeOn } from './safeOn';
 
 export function registerPracticeHandlers(_io: Server, socket: Socket) {
   // 練習開始：ランダムお題を返す
-  socket.on('practice:start', async ({ topicId }: { topicId?: number }) => {
+  safeOn(socket, 'practice:start', async ({ topicId }: { topicId?: number }) => {
     try {
       let rows;
       if (topicId) {
@@ -23,7 +24,8 @@ export function registerPracticeHandlers(_io: Server, socket: Socket) {
   });
 
   // 練習完了：スコア保存
-  socket.on(
+  safeOn(
+    socket,
     'practice:complete',
     async ({
       userId,

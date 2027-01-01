@@ -56,14 +56,14 @@ export default function Battle({ socket, nickname, userId, onBack, onFinish }: P
       setCountdown(count);
     });
 
-    socket.on('battle_start', ({ topic, totalTopics: tt, timeLimit: tl }: { topic: Problem; totalTopics: number; timeLimit: number }) => {
+    socket.on('battle_start', ({ topic, totalTopics: tt, timeLimit: tl, elapsedMs = 0 }: { topic: Problem; totalTopics: number; timeLimit: number; elapsedMs?: number }) => {
       setProblem(topic);
       setTotalTopics(tt);
       setCurrentTopicIndex(0);
       setTimeLimit(tl);
       setPhase('battle');
       const now = Date.now();
-      battleStartTimeRef.current = now;
+      battleStartTimeRef.current = now - elapsedMs; // 途中から戻った場合も残り時間を合わせる
       setStartTime(now);
       setMyFinished(false);
       totalTypedCharsRef.current = 0;

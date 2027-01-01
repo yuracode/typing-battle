@@ -41,6 +41,12 @@ const formatCountdown = (ms: number) => {
 export default function Practice({ socket, nickname, userId, onBack, onViewStats, onViewRanking }: Props) {
   const [phase, setPhase] = useState<Phase>('loading');
   const [problem, setProblem] = useState<Problem | null>(null);
+  // 出題ごとに増やし、同じお題が続いても入力欄を作り直す
+  const [problemSeq, setProblemSeq] = useState(0);
+  const showProblem = (topic: Problem) => {
+    setProblem(topic);
+    setProblemSeq((n) => n + 1);
+  };
   const [startTime, setStartTime] = useState<number | null>(null);
   const [result, setResult] = useState<{ wpm: number; accuracy: number; durationMs?: number; mistakes?: number; typedChars?: number } | null>(null);
   const [history, setHistory] = useState<ScoreRecord[]>([]);
@@ -79,7 +85,7 @@ export default function Practice({ socket, nickname, userId, onBack, onViewStats
       const res = await fetch(`/api/topics/random${qs}`);
       const topic = await res.json();
       if (!topic) { alert('該当するお題がありません'); setPhase('ready'); return; }
-      setProblem(topic);
+      showProblem(topic);
       setPhase('ready');
     } catch {
       alert('お題の取得に失敗しました');
@@ -195,7 +201,7 @@ export default function Practice({ socket, nickname, userId, onBack, onViewStats
       const res = await fetch(`/api/topics/random${qs}`);
       const topic = await res.json();
       if (!topic) { alert('該当するお題がありません'); setPhase('ready'); return; }
-      setProblem(topic);
+      showProblem(topic);
       const now = Date.now();
       currentTopicStatsRef.current = {
         topicId: topic.id,
@@ -220,7 +226,7 @@ export default function Practice({ socket, nickname, userId, onBack, onViewStats
       const res = await fetch(`/api/topics/random${qs}`);
       const topic = await res.json();
       if (!topic) return;
-      setProblem(topic);
+      showProblem(topic);
       currentTopicStatsRef.current = {
         topicId: topic.id,
         startedAt: Date.now(),
@@ -262,7 +268,7 @@ export default function Practice({ socket, nickname, userId, onBack, onViewStats
       const res = await fetch(`/api/topics/random${qs}`);
       const topic = await res.json();
       if (!topic) { finalizeSession(); return; }
-      setProblem(topic);
+      showProblem(topic);
       const now = Date.now();
       currentTopicStatsRef.current = {
         topicId: topic.id,
@@ -505,6 +511,7 @@ export default function Practice({ socket, nickname, userId, onBack, onViewStats
                   </div>
                 )}
                 <TypingInput
+                  key={problemSeq}
                   mode={typingMode}
                   target={targetText}
                   onProgress={handleProgress}
