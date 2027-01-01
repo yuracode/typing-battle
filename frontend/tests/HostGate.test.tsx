@@ -10,8 +10,10 @@ afterEach(() => {
 
 test('正しいPINを入れるまで表示せず、リロード後は入力不要', async () => {
   vi.stubGlobal('fetch', vi.fn(async (_url: string, init: any) => {
-    const ok = decodeURIComponent(init.headers['x-host-pin']) === '正解pin';
-    return { ok, status: ok ? 200 : 401 };
+    const secret = decodeURIComponent(init.headers['x-host-pin']);
+    if (secret === 'locked') return { ok: false, status: 429, json: async () => ({ error: '1分ほど待って' }) };
+    const ok = secret === '正解pin' || secret === 'token';
+    return { ok, status: ok ? 200 : 401, json: async () => ({ token: 'token' }) };
   }));
   const gate = <HostGate><p>先生画面</p></HostGate>;
   render(gate);
@@ -22,8 +24,11 @@ test('正しいPINを入れるまで表示せず、リロード後は入力不�
   submit('wrong');
   await screen.findByText('PINが違います');
   expect(screen.queryByText('先生画面')).toBeNull();
+  submit('locked');
+  await screen.findByText('1分ほど待って');
   submit('正解pin');
   await screen.findByText('先生画面');
+  expect(Object.values({ ...sessionStorage })).toEqual(['token']); // PINそのものは残さない
 
   cleanup(); // リロード相当
   render(gate);

@@ -40,6 +40,22 @@ test.each(['/api/scores/all', '/api/event/results'])('DELETE %s は正しいPIN�
   expect(await ok.json()).toEqual({ deleted: 2 });
 });
 
+test('PINの総当たりを止める。ログイン済みの先生は締め出されない', async () => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.advanceTimersByTime(60_000); // ほかのテストで間違えた分を流す
+  const verify = (p: string) => fetch(base + '/api/host/verify', { method: 'POST', headers: pin(p) });
+  const { token } = await (await verify('先生pin')).json();
+  for (let i = 0; i < 10; i++) expect((await verify(`guess${i}`)).status).toBe(401);
+  const locked = await verify('先生pin'); // 正しくても、当たったことを知らせない
+  expect(locked.status).toBe(429);
+  expect((await locked.json()).error).toContain('1分');
+  expect((await fetch(base + '/api/scores/all', { method: 'DELETE', headers: pin(token) })).status).toBe(200);
+
+  vi.advanceTimersByTime(60_000);
+  expect((await verify('先生pin')).status).toBe(200);
+  vi.useRealTimers();
+});
+
 test('PIN確認API', async () => {
   const verify = (p: string) => fetch(base + '/api/host/verify', { method: 'POST', headers: pin(p) });
   expect((await verify('wrong')).status).toBe(401);

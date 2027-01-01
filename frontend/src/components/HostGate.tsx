@@ -10,8 +10,9 @@ export default function HostGate({ children }: { children: ReactNode }) {
   const check = async (value: string) => {
     setError('');
     try {
-      if (await verifyHostPin(value)) { setStatus('ok'); return; }
-      setError('PINが違います');
+      const reason = await verifyHostPin(value);
+      if (reason === null) { setStatus('ok'); return; }
+      setError(reason);
     } catch {
       setError('サーバーに接続できません');
     }

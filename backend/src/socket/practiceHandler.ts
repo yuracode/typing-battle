@@ -54,7 +54,7 @@ export function registerPracticeHandlers(_io: Server, socket: Socket) {
           !Number.isInteger(durationMs) || durationMs < 0 || !isPlausibleSpeed(typedChars, durationMs) ||
           !isCount(accuracy) || accuracy > 100
         ) {
-          socket.emit('practice:error', { message: 'スコアが正しくないため保存できませんでした' });
+          socket.emit('practice:error', { message: '打鍵数や時間が正しくありません' });
           return;
         }
         const previousBest = await fetchBestKpm(userId, topic);
@@ -69,7 +69,7 @@ export function registerPracticeHandlers(_io: Server, socket: Socket) {
         socket.emit('practice:saved', { score: rows[0], newBest: isNewBest ? { kpm, previous: previousBest } : null });
       } catch (err) {
         console.error('practice:complete error', err);
-        socket.emit('practice:error', { message: 'スコア保存失敗' });
+        socket.emit('practice:error', { message: 'サーバーのエラー' });
       }
     }
   );

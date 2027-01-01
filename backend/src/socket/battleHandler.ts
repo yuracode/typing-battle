@@ -1,7 +1,7 @@
 import { Server, Socket } from 'socket.io';
 import { redis } from '../redis/client';
 import { pool } from '../db/client';
-import { isHostPin } from '../hostAuth';
+import { checkHost, LOCKED_MESSAGE } from '../hostAuth';
 import { calcAccuracy, calcWpm, isCount, isPlausibleSpeed, maxTypedChars } from '../scoring';
 import { saveBattle } from '../ranking';
 import { balanceTeams, TEAM_COUNTS } from '../teams';
@@ -104,8 +104,11 @@ async function saveSession(session: BattleSession): Promise<void> {
 export function registerBattleHandlers(io: Server, socket: Socket) {
   // ロビー参加
   safeOn(socket, 'join_battle', async ({ nickname, userId, isHost = false, hostPin }: { nickname: string; userId: string; isHost?: boolean; hostPin?: string }) => {
-    if (isHost && !isHostPin(hostPin)) {
-      socket.emit('battle_error', { message: '先生用PINが違います。ページを再読み込みしてPINを入力してください' });
+    const host = isHost ? checkHost(hostPin, socket.handshake.address) : 'ok';
+    if (host !== 'ok') {
+      socket.emit('battle_error', {
+        message: host === 'locked' ? LOCKED_MESSAGE : '先生用PINが違います。ページを再読み込みしてPINを入力してください',
+      });
       return;
     }
     socket.data.isHost = isHost;

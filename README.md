@@ -11,7 +11,8 @@
 | バックエンド | Node.js + Express + Socket.IO + TypeScript |
 | リアルタイム/キャッシュ | Redis |
 | 永続化DB | PostgreSQL |
-| ローマ字変換 | kuroshiro + kuromoji |
+| ふりがなの自動入力 | kuromoji |
+| ローマ字の判定 | 自作（`frontend/src/utils/romajiEngine.ts`） |
 | コンテナ | Docker Compose |
 
 ## 機能
@@ -28,7 +29,7 @@
 ### 対戦モード
 - 3・2・1カウントダウン後に全員同時スタート
 - 画面左：自分のタイピングエリア
-- 画面右：全参加者のリアルタイム進捗バー + WPM
+- 画面右：全参加者のリアルタイム順位（結果発表と同じく打鍵数の順）
 - 全員完了 or 制限時間（1・3・5・10分）で終了 → ランキング発表
 - **チーム戦**：先生が2〜4チームを選ぶと、参加者が自動で均等に分かれる。1人あたりの平均打鍵数で競うので、人数が違っても公平
 - お題が出てから10秒たつとスキップ可能（打った分は合計に残り、完了数には数えない）
@@ -78,7 +79,11 @@ chmod +x start.sh
 ```
 
 フロントエンドをビルドしてバックエンドのみ起動します。
-IPアドレスが自動表示されるので、学生はそのURLにアクセスします。
+学生は、このPCのIPアドレスのURLにアクセスします。
+
+**WSL2 で動かす場合**：起動時に表示されるIPアドレスは WSL2 の中のもので、他のPCからはつながりません。
+Windows の PowerShell を**管理者として**開いて `setup-portproxy.ps1` を実行し、最後に表示される「バックエンド」のURLを使ってください。
+WSL2 のIPアドレスは再起動で変わるため、PCを再起動したら実行し直します。
 
 ## アクセス先
 
@@ -111,6 +116,7 @@ cd backend && npm run db:seed
 
 - **固定する場合**：`backend/.env.example` を `backend/.env` にコピーし、`HOST_PIN` を設定して再起動
 - **未設定の場合**：起動するたびに8桁のPINが自動発行され、バックエンドの起動ログに表示されます
+- PINを1分間に10回間違えると、その接続元からは最大1分間ログインできなくなります（ログイン済みの先生には影響しません）
 
 ## テスト
 
@@ -125,22 +131,33 @@ cd frontend && npm test
 
 ```
 typing-battle/
-├── docker-compose.yml
-├── setup.sh              # 初回セットアップ
-├── start.sh              # 一括起動（授業用）
+├── docker-compose.yml       # PostgreSQL + Redis
+├── setup.sh                 # 初回セットアップ
+├── start.sh / stop.sh       # 一括起動・停止（授業用）
+├── setup-portproxy.ps1      # WSL2 に他のPCからつなぐためのWindows側の設定（削除は cleanup-portproxy.ps1）
+├── event-settings.json      # イベントモードの設定
 ├── backend/
-│   └── src/
-│       ├── index.ts
-│       ├── routes/       # REST API
-│       ├── socket/       # Socket.IO ハンドラ
-│       ├── db/           # DBクライアント・スキーマ・シード
-│       └── redis/        # Redisクライアント
+│   ├── src/
+│   │   ├── index.ts         # サーバー起動・既存DBの更新
+│   │   ├── hostAuth.ts      # 先生用PINの確認
+│   │   ├── scoring.ts       # 速さ・正確率の計算、ありえない値の判定
+│   │   ├── ranking.ts / growth.ts / exportCsv.ts  # ランキング / 成長グラフ・苦手キー / CSV
+│   │   ├── teams.ts         # チーム分け
+│   │   ├── topicInput.ts    # お題の検証・ふりがなの自動入力
+│   │   ├── routes/          # REST API（topics, scores, users, host, event）
+│   │   ├── socket/          # battleHandler（対戦）, practiceHandler（練習）
+│   │   ├── db/              # schema.sql, seed.ts, testSpecTopics.ts
+│   │   └── redis/
+│   └── tests/
 └── frontend/
-    └── src/
-        ├── pages/        # LobbyPage / PracticePage / BattlePage
-        ├── components/   # TypingArea, ScoreBoard, PlayerList, Countdown
-        ├── hooks/        # useSocket, useTyping
-        └── types/
+    ├── src/
+    │   ├── pages/           # Lobby, Practice, Battle, Result, Ranking, Stats, Topics, Event, EventBoard
+    │   ├── components/      # TypingInput, ProgressBar, TeamBoard, TopicFilter, LineChart など
+    │   ├── hooks/           # useKeyStats
+    │   ├── utils/           # romajiEngine（ローマ字判定）, hostPin, teams
+    │   ├── event/           # イベントモードの出題内容
+    │   └── types/
+    └── tests/
 ```
 
 ## Socket.IO イベント
@@ -149,18 +166,28 @@ typing-battle/
 
 | イベント | ペイロード |
 |---|---|
-| `join_lobby` | `{ nickname }` |
-| `join_battle` | `{ nickname }` |
-| `typing_progress` | `{ sessionId, progress, wpm }` |
-| `typing_complete` | `{ sessionId, wpm, accuracy }` |
+| `join_battle` | `{ nickname, userId, isHost?, hostPin? }` |
+| `set_teams`（先生） | `{ teamCount }`（0 は個人戦、2〜4） |
+| `start_battle`（先生） | `{ topicFilter?: { type?, language?, category? }, timeLimit }` |
+| `force_end_battle`（先生） | なし |
+| `typing_progress` | `{ progress, typedChars, mistakes }` |
+| `typing_complete` | `{ typedChars, mistakes, durationMs }` |
+| `skip_topic` | `{ typedChars, mistakes }` |
+| `practice:complete` | `{ userId, topicId, accuracy, typedChars, durationMs }` |
+| `key_stats` | `{ userId, keys: { a: [正解, ミス] } }` |
 
 ### サーバー → クライアント
 
 | イベント | ペイロード |
 |---|---|
-| `lobby_joined` | `{ userId, players[] }` |
-| `player_joined` | `{ players[] }` |
+| `battle_joined` | `{ sessionId }` |
+| `players_update` | `{ players[], teamCount }` |
 | `battle_countdown` | `{ count }` |
-| `battle_start` | `{ topic, timeLimit }` |
+| `battle_start` | `{ topic, totalTopics, timeLimit, players[]?, elapsedMs? }` |
+| `next_topic` | `{ topic, topicIndex, totalTopics }` |
+| `skip_rejected` | なし |
 | `progress_update` | `{ players[] }` |
 | `battle_end` | `{ rankings[] }` |
+| `battle_error` | `{ message }` |
+| `practice:saved` | `{ score, newBest }` |
+| `practice:error` | `{ message }` |

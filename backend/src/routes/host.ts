@@ -1,11 +1,11 @@
 import { Router } from 'express';
-import { requireHost } from '../hostAuth';
+import { hostToken, requireHost } from '../hostAuth';
 
 const router = Router();
 
-// PIN 確認（先生画面のログイン用）
+// PIN 確認（先生画面のログイン用）。以後の操作に使う合言葉を返す
 router.post('/verify', requireHost, (_req, res) => {
-  res.json({ ok: true });
+  res.json({ token: hostToken });
 });
 
 export default router;

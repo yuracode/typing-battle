@@ -84,3 +84,12 @@ test('キーごとの正誤を、完了・スキップ・画面を離れると�
   expect(sent()[2].keys).toEqual({ a: [1, 0] });
   expect(sent()).toHaveLength(3);
 });
+
+test('記録を保存できなかったら知らせ、次のお題に進んでも消さない', async () => {
+  const socket = await startTimed();
+  const fail = socket.on.mock.calls.find(([e]) => e === 'practice:error')![1];
+  act(() => { fail({ message: 'サーバーのエラー' }); fail({ message: 'サーバーのエラー' }); });
+  expect(screen.getByRole('alert').textContent).toContain('2件の記録を保存できませんでした');
+  await type('abc'); // 次のお題に進んでも消えない
+  expect(screen.getByRole('alert')).toBeTruthy();
+});

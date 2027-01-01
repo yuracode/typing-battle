@@ -54,6 +54,8 @@ export default function Practice({ socket, nickname, userId, onBack, onViewStats
   const [history, setHistory] = useState<ScoreRecord[]>([]);
   // 今回の練習で出た自己ベスト（打鍵/分）。複数出たら最も速いもの
   const [newBest, setNewBest] = useState<{ kpm: number; previous: number } | null>(null);
+  // 今回の練習で保存できなかった記録
+  const [saveFailure, setSaveFailure] = useState<{ count: number; message: string } | null>(null);
   const [currentWpm, setCurrentWpm] = useState(0);
   const [topicFilter, setTopicFilter] = useState<TopicFilterValue>('all');
   const [filterOpen, setFilterOpen] = useState(false);
@@ -121,8 +123,13 @@ export default function Practice({ socket, nickname, userId, onBack, onViewStats
       if (best) setNewBest((prev) => (prev && prev.kpm >= best.kpm ? prev : best));
     });
 
+    socket.on('practice:error', ({ message }: { message: string }) => {
+      setSaveFailure((prev) => ({ count: (prev?.count ?? 0) + 1, message }));
+    });
+
     return () => {
       socket.off('practice:saved');
+      socket.off('practice:error');
     };
   }, []);
 
@@ -202,6 +209,7 @@ export default function Practice({ socket, nickname, userId, onBack, onViewStats
     setPhase('loading');
     setResult(null);
     setNewBest(null);
+    setSaveFailure(null);
     setStartTime(null);
     try {
       const params = filterToParams(topicFilter);
@@ -259,6 +267,7 @@ export default function Practice({ socket, nickname, userId, onBack, onViewStats
     setResult(null);
     setSessionResult(null);
     setNewBest(null);
+    setSaveFailure(null);
     currentTopicStatsRef.current = {
       topicId: problem?.id ?? null,
       startedAt: now,
@@ -391,6 +400,12 @@ export default function Practice({ socket, nickname, userId, onBack, onViewStats
           </button>
         </div>
       </div>
+
+      {saveFailure && (
+        <div role="alert" className="mb-4 bg-red-100 dark:bg-red-900/50 border border-red-400 dark:border-red-500 rounded-xl px-4 py-3 text-red-700 dark:text-red-200 text-sm">
+          ⚠️ {saveFailure.count}件の記録を保存できませんでした（{saveFailure.message}）。続くときは先生に知らせてください。
+        </div>
+      )}
 
       {/* テーマ選択 */}
       <div className="mb-4 bg-slate-100/80 dark:bg-slate-800/60 rounded-xl px-4 py-3 space-y-2">

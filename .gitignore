@@ -25,6 +25,7 @@ npm-debug.log*
 *.swo
 
 # OS
+*Zone.Identifier
 .DS_Store
 Thumbs.db
 

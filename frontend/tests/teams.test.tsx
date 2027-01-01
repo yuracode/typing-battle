@@ -1,5 +1,6 @@
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, expect, test, vi } from 'vitest';
+import ProgressBar from '../src/components/ProgressBar';
 import Battle from '../src/pages/Battle';
 import Result from '../src/pages/Result';
 import { teamStandings } from '../src/utils/teams';
@@ -57,4 +58,11 @@ test('先生がチーム数を選べ、人数が足りないと開始できな�
   act(() => on.players_update({ players: [player('a', 0, 0), player('b', 1, 0)], teamCount: 2 }));
   expect(start().disabled).toBe(false);
   expect(screen.getByText('赤チーム')).toBeTruthy();
+});
+
+test('対戦中の順位は、結果発表と同じく打鍵数で決まる', () => {
+  const { container } = render(<ProgressBar myNickname="" totalTopics={45} players={[
+    { ...player('短い問題を2問', null, 20), completedCount: 2 }, { ...player('長い問題の途中', null, 0, 50), progress: 90 },
+  ]} />);
+  expect(container.textContent).toMatch(/1位 長い問題の途中.*50 打.*2位 短い問題を2問.*20 打/);
 });
