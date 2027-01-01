@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { pool } from '../db/client';
 import { requireHost } from '../hostAuth';
+import { deleteAllRecords, fetchBattleHistory, fetchRanking } from '../ranking';
 
 const router = Router();
 
@@ -22,42 +23,30 @@ router.get('/history/:userId', async (req, res) => {
   }
 });
 
-// 全体ランキング（練習モード）
-// ?sort=chars(default)|kpm|accuracy
-router.get('/ranking', async (req, res) => {
-  const sort = (req.query.sort as string) || 'chars';
-  const orderBy =
-    sort === 'kpm'      ? 'best_kpm DESC'      :
-    sort === 'accuracy' ? 'avg_accuracy DESC'  :
-                          'best_chars DESC';
+// 個人の対戦履歴
+router.get('/battles/:userId', async (req, res) => {
   try {
-    const result = await pool.query(
-      `SELECT u.nickname,
-              SUM(s.typed_chars) as best_chars,
-              MAX(s.wpm) as best_wpm,
-              AVG(s.accuracy) as avg_accuracy,
-              COUNT(*) as games,
-              MAX(CASE WHEN s.duration_ms > 0
-                       THEN ROUND(s.typed_chars * 60000.0 / s.duration_ms)
-                       ELSE 0 END) as best_kpm
-       FROM scores s
-       JOIN users u ON u.id = s.user_id
-       WHERE s.mode = 'practice'
-       GROUP BY u.id, u.nickname
-       ORDER BY ${orderBy}
-       LIMIT 30`
-    );
-    res.json(result.rows);
+    res.json(await fetchBattleHistory(req.params.userId));
   } catch (err) {
     res.status(500).json({ error: 'DB error' });
   }
 });
 
-// 全履歴削除（先生用）
+// ランキング
+// ?sort=chars|kpm|accuracy|wins &period=today|week|all &language=all|japanese|java|... &userId=自分
+router.get('/ranking', async (req, res) => {
+  try {
+    res.json(await fetchRanking(req.query));
+  } catch (err) {
+    console.error('ランキングの取得に失敗', err);
+    res.status(500).json({ error: 'DB error' });
+  }
+});
+
+// 全履歴削除（先生用。スコアと対戦履歴）
 router.delete('/all', requireHost, async (_req, res) => {
   try {
-    const result = await pool.query('DELETE FROM scores');
-    res.json({ deleted: result.rowCount });
+    res.json({ deleted: await deleteAllRecords() });
   } catch (err) {
     res.status(500).json({ error: 'DB error' });
   }

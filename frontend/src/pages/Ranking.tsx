@@ -1,41 +1,79 @@
 import { useEffect, useState } from 'react';
+import TopicFilterBar, { TopicFilterValue } from '../components/TopicFilter';
 
 interface RankingEntry {
+  rank: number;
   nickname: string;
-  best_chars: number;
-  best_wpm: number;
-  avg_accuracy: number;
+  value: number;
   games: number;
-  best_kpm: number;
+  accuracy: number | null;
+  isMe: boolean;
+}
+
+interface RankingData {
+  entries: RankingEntry[];
+  me: RankingEntry | null;
+  total: number;
+  minChars: number;
 }
 
 interface Props {
-  nickname?: string;
+  userId?: string;
   onBack: () => void;
 }
 
 const medalEmoji = ['🥇', '🥈', '🥉'];
 
-type RankSort = 'chars' | 'kpm' | 'accuracy';
+type RankSort = 'chars' | 'kpm' | 'accuracy' | 'wins';
+type Period = 'today' | 'week' | 'all';
 
-export default function Ranking({ nickname, onBack }: Props) {
-  const [ranking, setRanking] = useState<RankingEntry[]>([]);
-  const [loading, setLoading] = useState(true);
+const SORTS: Record<RankSort, { label: string; unit: string; tab: string; text: string }> = {
+  chars:    { label: '総打鍵数', unit: ' 打',    tab: 'bg-sky-600',     text: 'text-sky-400' },
+  kpm:      { label: '打鍵/分',  unit: ' 打/分', tab: 'bg-amber-600',   text: 'text-amber-400' },
+  accuracy: { label: '正確率',   unit: '%',      tab: 'bg-emerald-600', text: 'text-emerald-400' },
+  wins:     { label: '対戦勝利', unit: ' 勝',    tab: 'bg-purple-600',  text: 'text-purple-400' },
+};
+
+const PERIODS: { key: Period; label: string }[] = [
+  { key: 'today', label: '今日' },
+  { key: 'week', label: '今週' },
+  { key: 'all', label: '全期間' },
+];
+
+const tabClass = (active: boolean, color: string) =>
+  `text-xs px-3 py-1.5 rounded-lg font-bold transition-colors ${
+    active ? `${color} text-white` : 'bg-slate-100 dark:bg-slate-700 text-slate-500 dark:text-slate-400 hover:bg-slate-200 dark:hover:bg-slate-600'
+  }`;
+
+export default function Ranking({ userId, onBack }: Props) {
+  const [data, setData] = useState<RankingData | null>(null);
+  const [failed, setFailed] = useState(false);
   const [sortBy, setSortBy] = useState<RankSort>('chars');
+  const [period, setPeriod] = useState<Period>('all');
+  const [language, setLanguage] = useState<TopicFilterValue>('all');
 
   useEffect(() => {
-    setLoading(true);
-    fetch(`/api/scores/ranking?sort=${sortBy}`)
-      .then((r) => r.json())
-      .then((data) => {
-        setRanking(Array.isArray(data) ? data : []);
-        setLoading(false);
-      })
-      .catch(() => setLoading(false));
-  }, [sortBy]);
+    let stale = false; // 素早く切り替えたとき、古い応答で上書きしない
+    setData(null);
+    setFailed(false);
+    const params = new URLSearchParams({ sort: sortBy, period, language });
+    if (userId) params.set('userId', userId);
+    fetch(`/api/scores/ranking?${params}`)
+      .then((r) => { if (!r.ok) throw new Error('ranking failed'); return r.json(); })
+      .then((d: RankingData) => { if (!stale) setData(d); })
+      .catch(() => { if (!stale) setFailed(true); });
+    return () => { stale = true; };
+  }, [sortBy, period, language, userId]);
 
-  const myEntry = ranking.find((r) => r.nickname === nickname);
-  const myRank = myEntry ? ranking.indexOf(myEntry) + 1 : null;
+  const { unit, text } = SORTS[sortBy];
+  const rankLabel = (rank: number) => medalEmoji[rank - 1] ?? `${rank}位`;
+  const games = (n: number) => (sortBy === 'wins' ? `${n}戦` : `${n}回プレイ`);
+
+  const note =
+    sortBy === 'accuracy' ? `合計${data?.minChars ?? 200}打以上の人が対象です` :
+    sortBy === 'kpm' ? `1お題${data?.minChars ?? 20}打以上の記録が対象です` :
+    sortBy === 'wins' ? '2人以上の対戦が対象です（テーマでの絞り込みはできません）' :
+    '練習モードの合計です';
 
   return (
     <div className="min-h-screen bg-slate-50 dark:bg-slate-900 p-6 max-w-2xl mx-auto">
@@ -50,90 +88,79 @@ export default function Ranking({ nickname, onBack }: Props) {
         <h2 className="text-2xl font-bold text-yellow-400">🏆 ランキング</h2>
       </div>
 
-      {/* 自分の順位（ログイン済みの場合） */}
-      {nickname && myEntry && (
+      {/* 自分の順位（ログイン済みの場合。30位より下でも表示） */}
+      {userId && data && (
         <div className="bg-sky-100/80 dark:bg-sky-600/20 border border-sky-400 dark:border-sky-500 rounded-2xl p-4 mb-6 flex items-center justify-between">
-          <div className="flex items-center gap-3">
-            <span className="text-2xl">{medalEmoji[myRank! - 1] ?? `${myRank}位`}</span>
-            <div>
-              <p className="text-slate-500 dark:text-slate-400 text-xs">あなたの順位</p>
-              <p className="text-sky-300 font-bold">{nickname}</p>
-            </div>
-          </div>
-          <div className="text-right">
-            {sortBy === 'kpm' ? (
-              <p className="text-amber-400 font-bold text-xl">{myEntry.best_kpm} 打/分</p>
-            ) : sortBy === 'accuracy' ? (
-              <p className="text-emerald-400 font-bold text-xl">{Math.round(Number(myEntry.avg_accuracy))}%</p>
-            ) : (
-              <p className="text-sky-400 font-bold text-xl">{myEntry.best_chars} 打</p>
-            )}
-            <p className="text-slate-500 dark:text-slate-400 text-xs">{myEntry.games}回プレイ</p>
-          </div>
+          {data.me ? (
+            <>
+              <div className="flex items-center gap-3">
+                <span className="text-2xl">{rankLabel(data.me.rank)}</span>
+                <div>
+                  <p className="text-slate-500 dark:text-slate-400 text-xs">あなたの順位（{data.total}人中）</p>
+                  <p className="text-sky-600 dark:text-sky-300 font-bold">{data.me.nickname}</p>
+                </div>
+              </div>
+              <div className="text-right">
+                <p className={`${text} font-bold text-xl`}>{data.me.value}{unit}</p>
+                <p className="text-slate-500 dark:text-slate-400 text-xs">{games(data.me.games)}</p>
+              </div>
+            </>
+          ) : (
+            <p className="text-slate-600 dark:text-slate-300 text-sm">この条件では、あなたの記録はまだランキングに入っていません</p>
+          )}
         </div>
       )}
 
-      {/* ランキングリスト */}
       <div className="bg-white dark:bg-slate-800 rounded-2xl p-6">
-        {/* ソートタブ */}
-        <div className="flex gap-1 mb-4">
-          {([
-            { key: 'chars',    label: '総打鍵数', color: 'bg-sky-600' },
-            { key: 'kpm',      label: '打鍵/分',  color: 'bg-amber-600' },
-            { key: 'accuracy', label: '正確率',   color: 'bg-emerald-600' },
-          ] as { key: RankSort; label: string; color: string }[]).map(({ key, label, color }) => (
-            <button
-              key={key}
-              onClick={() => setSortBy(key)}
-              className={`text-xs px-3 py-1.5 rounded-lg font-bold transition-colors ${
-                sortBy === key ? `${color} text-white` : 'bg-slate-100 dark:bg-slate-700 text-slate-500 dark:text-slate-400 hover:bg-slate-200 dark:hover:bg-slate-600'
-              }`}
-            >
-              {label}順
-            </button>
-          ))}
+        {/* 切り替え */}
+        <div className="space-y-3 mb-4">
+          <div className="flex flex-wrap gap-1">
+            {(Object.keys(SORTS) as RankSort[]).map((key) => (
+              <button key={key} onClick={() => setSortBy(key)} className={tabClass(sortBy === key, SORTS[key].tab)}>
+                {SORTS[key].label}順
+              </button>
+            ))}
+          </div>
+          <div className="flex gap-1">
+            {PERIODS.map(({ key, label }) => (
+              <button key={key} onClick={() => setPeriod(key)} className={tabClass(period === key, 'bg-slate-500')}>
+                {label}
+              </button>
+            ))}
+          </div>
+          {sortBy !== 'wins' && <TopicFilterBar value={language} onChange={setLanguage} />}
+          <p className="text-slate-400 dark:text-slate-500 text-xs">{note}</p>
         </div>
-        {loading ? (
+
+        {failed ? (
+          <p className="text-red-400 text-center py-8">ランキングを取得できませんでした</p>
+        ) : !data ? (
           <p className="text-slate-400 dark:text-slate-500 text-center py-8">読み込み中...</p>
-        ) : ranking.length === 0 ? (
+        ) : data.entries.length === 0 ? (
           <p className="text-slate-400 dark:text-slate-500 text-center py-8">まだ記録がありません</p>
         ) : (
           <div className="space-y-2">
-            {ranking.map((r, i) => (
+            {data.entries.map((r) => (
               <div
                 key={r.nickname}
                 className={`flex items-center justify-between rounded-lg px-4 py-3 ${
-                  r.nickname === nickname
+                  r.isMe
                     ? 'bg-sky-100/80 dark:bg-sky-600/30 border border-sky-400 dark:border-sky-500'
                     : 'bg-slate-100 dark:bg-slate-700'
                 }`}
               >
                 <div className="flex items-center gap-3">
                   <span className="text-xl w-8 text-center">
-                    {medalEmoji[i] ?? <span className="text-slate-500 dark:text-slate-400 text-base">{i + 1}</span>}
+                    {medalEmoji[r.rank - 1] ?? <span className="text-slate-500 dark:text-slate-400 text-base">{r.rank}</span>}
                   </span>
-                  <div>
-                    <span
-                      className={`font-semibold ${
-                        r.nickname === nickname ? 'text-sky-300' : 'text-slate-900 dark:text-white'
-                      }`}
-                    >
-                      {r.nickname}
-                      {r.nickname === nickname && ' 👤'}
-                    </span>
-                    <p className="text-slate-500 dark:text-slate-400 text-xs">{r.games}回プレイ</p>
-                  </div>
+                  <span className={`font-semibold ${r.isMe ? 'text-sky-600 dark:text-sky-300' : 'text-slate-900 dark:text-white'}`}>
+                    {r.nickname}{r.isMe && ' 👤'}
+                  </span>
                 </div>
                 <div className="text-right">
-                  {sortBy === 'kpm' ? (
-                    <p className="font-bold text-amber-400">{r.best_kpm} 打/分</p>
-                  ) : sortBy === 'accuracy' ? (
-                    <p className="font-bold text-emerald-400">{Math.round(Number(r.avg_accuracy))}%</p>
-                  ) : (
-                    <p className="font-bold text-sky-400">{r.best_chars} 打</p>
-                  )}
+                  <p className={`font-bold ${text}`}>{r.value}{unit}</p>
                   <p className="text-slate-500 dark:text-slate-400 text-xs">
-                    {sortBy !== 'accuracy' && `正確率 ${Math.round(Number(r.avg_accuracy))}% · `}{r.games}回
+                    {sortBy !== 'accuracy' && r.accuracy !== null && `正確率 ${r.accuracy}% · `}{games(r.games)}
                   </p>
                 </div>
               </div>

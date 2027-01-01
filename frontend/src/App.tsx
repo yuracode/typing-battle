@@ -97,7 +97,7 @@ function Main() {
 
   // ランキングはログイン不要で表示可
   if (page === 'ranking') {
-    return <>{toggle}<Ranking nickname={nickname ?? undefined} onBack={() => setPage('lobby')} /></>;
+    return <>{toggle}<Ranking userId={userId ?? undefined} onBack={() => setPage('lobby')} /></>;
   }
 
   if (page === 'lobby' || !nickname || !userId || !socketRef.current) {

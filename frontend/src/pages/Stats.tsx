@@ -5,6 +5,17 @@ function calcKpm(s: ScoreRecord): number {
   return s.duration_ms > 0 ? Math.round(s.typed_chars * 60000 / s.duration_ms) : 0;
 }
 
+interface BattleRecord {
+  id: string;
+  ended_at: string;
+  rank: number;
+  players: number;
+  typed_chars: number;
+  accuracy: number;
+}
+
+const medalEmoji = ['🥇', '🥈', '🥉'];
+
 interface Props {
   userId: string;
   nickname: string;
@@ -25,10 +36,17 @@ export default function Stats({ userId, nickname, onBack }: Props) {
       .catch(() => setLoading(false));
   }, [userId]);
 
+  const [battles, setBattles] = useState<BattleRecord[]>([]);
+  useEffect(() => {
+    fetch(`/api/scores/battles/${userId}`)
+      .then((r) => r.json())
+      .then((data) => setBattles(Array.isArray(data) ? data : []))
+      .catch(() => {});
+  }, [userId]);
+
   const [statsSortBy, setStatsSortBy] = useState<'chars' | 'kpm' | 'accuracy'>('chars');
 
   const practiceScores = history.filter((s) => s.mode === 'practice');
-  const battleScores = history.filter((s) => s.mode === 'battle');
   const bestChars = history.length > 0 ? Math.max(...history.map((s) => s.typed_chars || 0)) : 0;
   const avgAccuracy =
     history.length > 0
@@ -75,8 +93,8 @@ export default function Stats({ userId, nickname, onBack }: Props) {
           <p className="text-slate-500 dark:text-slate-400 text-sm mt-1">練習回数</p>
         </div>
         <div className="bg-white dark:bg-slate-800 rounded-2xl p-4 text-center">
-          <p className="text-3xl font-bold text-yellow-400">{battleScores.length}</p>
-          <p className="text-slate-500 dark:text-slate-400 text-sm mt-1">対戦回数</p>
+          <p className="text-3xl font-bold text-yellow-400">{battles.length}</p>
+          <p className="text-slate-500 dark:text-slate-400 text-sm mt-1">対戦回数（最新20戦）</p>
         </div>
       </div>
 
@@ -89,6 +107,30 @@ export default function Stats({ userId, nickname, onBack }: Props) {
             <p className="text-slate-900 dark:text-white font-bold">
               <span className="text-sky-400 text-xl">{bestPracticeChars} 打</span>
             </p>
+          </div>
+        </div>
+      )}
+
+      {/* 対戦履歴 */}
+      {battles.length > 0 && (
+        <div className="bg-white dark:bg-slate-800 rounded-2xl p-6 mb-6">
+          <h3 className="font-bold text-slate-700 dark:text-slate-300 mb-4">⚔️ 対戦履歴</h3>
+          <div className="space-y-2 max-h-64 overflow-y-auto pr-1">
+            {battles.map((b) => (
+              <div key={b.id} className="bg-slate-100 dark:bg-slate-700 rounded-lg px-4 py-3 flex items-center justify-between">
+                <div className="flex items-center gap-3">
+                  <span className="font-bold text-slate-900 dark:text-white">{medalEmoji[b.rank - 1] ?? ''} {b.rank}位</span>
+                  <span className="text-slate-500 dark:text-slate-400 text-xs">{b.players}人中</span>
+                  <span className="text-slate-500 dark:text-slate-400 text-xs">
+                    {new Date(b.ended_at).toLocaleString('ja-JP', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })}
+                  </span>
+                </div>
+                <div className="flex items-center gap-3">
+                  <span className="text-sky-400 font-bold text-sm">{b.typed_chars} 打</span>
+                  <span className="text-emerald-400 text-sm w-12 text-right">{b.accuracy}%</span>
+                </div>
+              </div>
+            ))}
           </div>
         </div>
       )}

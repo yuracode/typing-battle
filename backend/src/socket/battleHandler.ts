@@ -3,6 +3,7 @@ import { redis } from '../redis/client';
 import { pool } from '../db/client';
 import { isHostPin } from '../hostAuth';
 import { calcAccuracy, calcWpm, isCount, isPlausibleSpeed, maxTypedChars } from '../scoring';
+import { saveBattle } from '../ranking';
 import { safeOn } from './safeOn';
 
 interface Player {
@@ -398,4 +399,18 @@ async function endBattle(io: Server, session: BattleSession) {
     .map((p, i) => ({ ...p, rank: i + 1 }));
 
   io.to('battle_room').emit('battle_end', { rankings });
+
+  // 履歴の保存に失敗しても、結果発表は済んでいるので対戦には影響させない
+  try {
+    await saveBattle({
+      sessionId: session.sessionId,
+      topicId: session.topics[0].id,
+      timeLimit: session.timeLimit,
+      startedAt: session.startTime ?? now,
+      endedAt: now,
+      rankings,
+    });
+  } catch (err) {
+    console.error('対戦履歴の保存に失敗', err);
+  }
 }

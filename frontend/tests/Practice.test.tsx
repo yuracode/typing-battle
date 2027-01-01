@@ -45,3 +45,26 @@ test('スキップで同じお題が出たら最初から打ち直せる', async
   await type('abc');
   expect(socket.emit).toHaveBeenCalledWith('practice:complete', expect.objectContaining({ typedChars: 3, accuracy: 100 }));
 });
+
+test('スキップしても合計に残り、次のお題の時間は計り直す', async () => {
+  const now = vi.spyOn(Date, 'now');
+  const t0 = 1_000_000;
+  now.mockReturnValue(t0);
+  const socket = await startTimed();
+  now.mockReturnValue(t0 + 10_000);
+  await type('ab');
+  fireEvent.click(screen.getByText(/スキップ/));
+  await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
+  now.mockReturnValue(t0 + 12_000);
+  await type('abc');
+  expect(socket.emit).toHaveBeenLastCalledWith('practice:complete', expect.objectContaining({ typedChars: 3, durationMs: 2_000 }));
+
+  now.mockReturnValue(t0 + 60_000); // 時間切れ
+  await screen.findByText(/セッション終了/);
+  expect(screen.getByText('総打鍵数').previousSibling!.textContent).toBe('5');
+  // 終了後に届いた自己ベストも表示する
+  const saved = socket.on.mock.calls.find(([e]) => e === 'practice:saved')![1];
+  act(() => saved({ score: { id: 1 }, newBest: { kpm: 90, previous: 80 } }));
+  expect(screen.getByText(/自己ベスト更新/).textContent).toContain('80 → 90');
+  now.mockRestore();
+});

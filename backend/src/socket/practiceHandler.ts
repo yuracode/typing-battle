@@ -1,6 +1,7 @@
 import { Server, Socket } from 'socket.io';
 import { query } from '../db/client';
 import { calcWpm, isCount, isPlausibleSpeed, maxTypedChars } from '../scoring';
+import { fetchBestKpm, MIN_CHARS_FOR_KPM } from '../ranking';
 import { safeOn } from './safeOn';
 
 export function registerPracticeHandlers(_io: Server, socket: Socket) {
@@ -52,12 +53,16 @@ export function registerPracticeHandlers(_io: Server, socket: Socket) {
           socket.emit('practice:error', { message: 'スコアが正しくないため保存できませんでした' });
           return;
         }
+        const previousBest = await fetchBestKpm(userId, topic);
+        const kpm = durationMs > 0 ? Math.round((typedChars * 60000) / durationMs) : 0;
+        // 初回は比べる相手がないので更新扱いにしない
+        const isNewBest = typedChars >= MIN_CHARS_FOR_KPM && previousBest !== null && kpm > previousBest;
         const rows = await query(
           `INSERT INTO scores (user_id, topic_id, mode, wpm, accuracy, typed_chars, duration_ms)
            VALUES ($1, $2, 'practice', $3, $4, $5, $6) RETURNING *`,
           [userId, topicId, calcWpm(typedChars, durationMs), accuracy, typedChars, durationMs]
         );
-        socket.emit('practice:saved', { score: rows[0] });
+        socket.emit('practice:saved', { score: rows[0], newBest: isNewBest ? { kpm, previous: previousBest } : null });
       } catch (err) {
         console.error('practice:complete error', err);
         socket.emit('practice:error', { message: 'スコア保存失敗' });

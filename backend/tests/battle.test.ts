@@ -229,3 +229,30 @@ test('練習: 正しいスコアは保存し、WPMはサーバーで計算する
   await saved;
   expect(mocks.dbQuery.mock.lastCall![1]).toEqual(['u', 1, 12, 90, 6, 6000]);
 });
+
+test('練習: 自己ベストを更新したときだけ通知する', async () => {
+  const s = await client();
+  const send = async (best: number | null) => {
+    mocks.dbQuery.mockImplementation(async (sql: string) => ({
+      rows: sql.includes('AS best') ? [{ best }] : sql.startsWith('SELECT') ? [{ ...TOPICS[0], content: 'x'.repeat(50) }] : [{}],
+    }));
+    const saved = next(s, 'practice:saved');
+    s.emit('practice:complete', { userId: 'u', topicId: 1, typedChars: 50, durationMs: 15_000, accuracy: 100 }); // 200打/分
+    return (await saved).newBest;
+  };
+  expect(await send(180)).toEqual({ kpm: 200, previous: 180 });
+  expect(await send(200)).toBeNull();
+  expect(await send(null)).toBeNull(); // 初回
+});
+
+test('対戦結果を保存する。保存に失敗しても結果は届く', async () => {
+  const host = await join('host', true);
+  await join('a');
+  await start(host, 60);
+  mocks.dbQuery.mockRejectedValue(new Error('DB down'));
+  const end = next(host, 'battle_end');
+  host.emit('force_end_battle');
+  expect((await end).rankings).toHaveLength(1);
+  await join('b'); // サーバーは動き続けている
+  expect(mocks.dbQuery.mock.lastCall![0]).toContain('INSERT INTO battle_sessions');
+});

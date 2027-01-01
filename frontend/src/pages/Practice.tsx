@@ -50,6 +50,8 @@ export default function Practice({ socket, nickname, userId, onBack, onViewStats
   const [startTime, setStartTime] = useState<number | null>(null);
   const [result, setResult] = useState<{ wpm: number; accuracy: number; durationMs?: number; mistakes?: number; typedChars?: number } | null>(null);
   const [history, setHistory] = useState<ScoreRecord[]>([]);
+  // 今回の練習で出た自己ベスト（打鍵/分）。複数出たら最も速いもの
+  const [newBest, setNewBest] = useState<{ kpm: number; previous: number } | null>(null);
   const [currentWpm, setCurrentWpm] = useState(0);
   const [topicFilter, setTopicFilter] = useState<TopicFilterValue>('all');
   const [filterOpen, setFilterOpen] = useState(false);
@@ -111,8 +113,10 @@ export default function Practice({ socket, nickname, userId, onBack, onViewStats
     loadHistory();
 
     // Socket経由のスコア保存完了通知
-    socket.on('practice:saved', ({ score }: { score: ScoreRecord }) => {
-      setHistory((prev) => [score, ...prev].slice(0, 10));
+    socket.on('practice:saved', ({ score, newBest: best }: { score: ScoreRecord; newBest: { kpm: number; previous: number } | null }) => {
+      // loadHistory の取得分と重複させない
+      setHistory((prev) => [score, ...prev.filter((s) => s.id !== score.id)].slice(0, 10));
+      if (best) setNewBest((prev) => (prev && prev.kpm >= best.kpm ? prev : best));
     });
 
     return () => {
@@ -194,6 +198,7 @@ export default function Practice({ socket, nickname, userId, onBack, onViewStats
   const loadAndStartNext = async () => {
     setPhase('loading');
     setResult(null);
+    setNewBest(null);
     setStartTime(null);
     try {
       const params = filterToParams(topicFilter);
@@ -217,7 +222,7 @@ export default function Practice({ socket, nickname, userId, onBack, onViewStats
     }
   };
 
-  // タイマーを維持したままスキップ（startTime はリセットしない）
+  // スキップ：制限時間は維持し、打った分は合計に残す。お題の計測時間は新しく始める
   const handleSkip = async () => {
     setResult(null);
     try {
@@ -226,10 +231,17 @@ export default function Practice({ socket, nickname, userId, onBack, onViewStats
       const res = await fetch(`/api/topics/random${qs}`);
       const topic = await res.json();
       if (!topic) return;
+      const now = Date.now();
+      if (timeLimit > 0) {
+        const skipped = currentTopicStatsRef.current;
+        sessionStatsRef.current.totalTypedChars += skipped.typedChars;
+        sessionStatsRef.current.totalMistakes += skipped.mistakes;
+      }
       showProblem(topic);
+      setStartTime(now);
       currentTopicStatsRef.current = {
         topicId: topic.id,
-        startedAt: Date.now(),
+        startedAt: now,
         typedChars: 0,
         mistakes: 0,
       };
@@ -243,6 +255,7 @@ export default function Practice({ socket, nickname, userId, onBack, onViewStats
     setStartTime(now);
     setResult(null);
     setSessionResult(null);
+    setNewBest(null);
     currentTopicStatsRef.current = {
       topicId: problem?.id ?? null,
       startedAt: now,
@@ -544,6 +557,11 @@ export default function Practice({ socket, nickname, userId, onBack, onViewStats
                 <h3 className="text-xl font-bold text-center text-emerald-400">
                   🎉 セッション終了！（{Math.round(sessionResult.timeLimitSec / 60)}分）
                 </h3>
+                {newBest && (
+                  <p className="text-center font-bold text-yellow-500 dark:text-yellow-400">
+                    🎊 自己ベスト更新！ {newBest.previous} → {newBest.kpm} 打/分
+                  </p>
+                )}
                 <div className="grid grid-cols-5 gap-3 text-center">
                   <div>
                     <p className="text-3xl font-bold text-purple-400">{sessionResult.topicsCompleted}</p>
@@ -589,6 +607,11 @@ export default function Practice({ socket, nickname, userId, onBack, onViewStats
             {phase === 'done' && result && !sessionResult && (
               <div className="bg-slate-100 dark:bg-slate-700 rounded-xl p-6 space-y-4">
                 <h3 className="text-xl font-bold text-center text-emerald-400">🎉 完了！</h3>
+                {newBest && (
+                  <p className="text-center font-bold text-yellow-500 dark:text-yellow-400">
+                    🎊 自己ベスト更新！ {newBest.previous} → {newBest.kpm} 打/分
+                  </p>
+                )}
                 <div className="grid grid-cols-5 gap-3 text-center">
                   <div>
                     <p className="text-3xl font-bold text-sky-400">{result.typedChars ?? 0}</p>
