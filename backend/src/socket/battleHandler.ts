@@ -43,6 +43,33 @@ const SKIP_AFTER_MS = 10_000;
 // 進行中の対戦の制限時間タイマー（対戦終了時に必ず解除する）
 let battleTimer: NodeJS.Timeout | null = null;
 
+/**
+ * 対戦中の順位を全員に送る。1打ごとに全員へ送ると、30人では通信量が約300Mbpsになり遅れるため、
+ * 全体で0.5秒に1回にまとめ、間の変化は次の回に最新の内容を送る。
+ */
+const PROGRESS_INTERVAL_MS = 500;
+let progressTimer: NodeJS.Timeout | null = null; // 動いている間は次の配信を待つ
+let pendingSession: BattleSession | null = null; // 待っている間に届いた最新の内容
+
+function broadcastProgress(io: Server, session: BattleSession) {
+  if (progressTimer) {
+    pendingSession = session;
+    return;
+  }
+  io.to('battle_room').emit('progress_update', { players: Object.values(session.players) });
+  progressTimer = setTimeout(() => {
+    const pending = pendingSession;
+    stopProgress();
+    if (pending) broadcastProgress(io, pending);
+  }, PROGRESS_INTERVAL_MS);
+}
+
+function stopProgress() {
+  if (progressTimer) clearTimeout(progressTimer);
+  progressTimer = null;
+  pendingSession = null;
+}
+
 /** 途中から画面に入る人に渡す、開始からの経過時間 */
 function elapsedMs(session: BattleSession): number {
   return session.startTime ? Date.now() - session.startTime : 0;
@@ -171,7 +198,8 @@ export function registerBattleHandlers(io: Server, socket: Socket) {
               totalTopics: session.topics.length,
             });
           }
-          io.to('battle_room').emit('progress_update', { players: Object.values(session.players) });
+          socket.emit('progress_update', { players: Object.values(session.players) });
+          broadcastProgress(io, session);
           return;
         }
         socket.emit('battle_error', { message: '対戦が既に開始されています' });
@@ -261,6 +289,7 @@ export function registerBattleHandlers(io: Server, socket: Socket) {
       const session = await getSession();
       if (!session || session.status !== 'countdown') return;
 
+      stopProgress();
       session.status = 'active';
       session.startTime = Date.now();
       for (const p of Object.values(session.players)) p.topicStartedAt = session.startTime;
@@ -313,7 +342,7 @@ export function registerBattleHandlers(io: Server, socket: Socket) {
       updateStats(session, player);
       await saveSession(session);
 
-      io.to('battle_room').emit('progress_update', { players: Object.values(session.players) });
+      broadcastProgress(io, session);
     });
   });
 
@@ -395,8 +424,6 @@ export function registerBattleHandlers(io: Server, socket: Socket) {
       // 対戦中は即座に削除せず、再接続の猶予を与える
       if (session.status === 'active' && session.players[socket.id]) {
         // プレイヤーデータは保持したまま（join_battle で再接続時に socket.id を差し替える）
-        // ただしルームからは自動で外れるため progress_update だけ通知
-        socket.to('battle_room').emit('progress_update', { players: Object.values(session.players) });
         return;
       }
 
@@ -434,7 +461,7 @@ async function advanceTopic(io: Server, socket: Socket, session: BattleSession, 
       totalTopics: session.topics.length,
     });
   }
-  io.to('battle_room').emit('progress_update', { players: Object.values(session.players) });
+  broadcastProgress(io, session);
   if (isLast && Object.values(session.players).every((p) => p.finished)) await endBattle(io, session);
 }
 
@@ -443,6 +470,7 @@ async function endBattle(io: Server, session: BattleSession) {
     clearTimeout(battleTimer);
     battleTimer = null;
   }
+  stopProgress(); // 結果発表の後に途中経過を送らない
   session.status = 'finished';
   await saveSession(session);
 

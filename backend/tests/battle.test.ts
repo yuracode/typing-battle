@@ -395,3 +395,20 @@ test('対戦のお題を日本語の分類で絞り込める', async () => {
   expect(params).toEqual(['japanese', 'test']);
   await vi.advanceTimersByTimeAsync(3000);
 });
+
+test('順位の配信は0.5秒に1回にまとめ、最後の内容は必ず届く', async () => {
+  const host = await join('host', true);
+  const a = await join('a');
+  await start(host, 60);
+  await vi.advanceTimersByTimeAsync(10_000);
+  const got: number[] = [];
+  host.on('progress_update', ({ players }) => got.push(players[0].currentTypedChars));
+  for (let n = 1; n <= 5; n++) a.emit('typing_progress', { progress: n, typedChars: n, mistakes: 0 });
+  await vi.waitFor(() => expect(JSON.parse(mocks.store.get('battle:session')!).players[a.id!].currentTypedChars).toBe(5));
+  await join('host', true); // 往復でイベントの到着を待つ
+  expect(got).toEqual([1]);
+  const last = next(host, 'progress_update');
+  await vi.advanceTimersByTimeAsync(500);
+  await last;
+  expect(got).toEqual([1, 5]);
+});
