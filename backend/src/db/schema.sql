@@ -61,6 +61,16 @@ CREATE INDEX IF NOT EXISTS idx_scores_user_id ON scores(user_id);
 CREATE INDEX IF NOT EXISTS idx_scores_created_at ON scores(created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_battle_participants_session ON battle_participants(session_id);
 
+-- キーごとの正解・ミスの回数（苦手キーの分析用。1日1行に足し込む）
+CREATE TABLE IF NOT EXISTS key_stats (
+  user_id UUID NOT NULL REFERENCES users(id),
+  key VARCHAR(1) NOT NULL,
+  day DATE NOT NULL,
+  hits INTEGER NOT NULL DEFAULT 0,
+  misses INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (user_id, key, day)
+);
+
 -- イベントモード結果テーブル（1人1回の通し記録）
 CREATE TABLE IF NOT EXISTS event_results (
   id SERIAL PRIMARY KEY,

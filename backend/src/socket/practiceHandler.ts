@@ -2,6 +2,7 @@ import { Server, Socket } from 'socket.io';
 import { query } from '../db/client';
 import { calcWpm, isCount, isPlausibleSpeed, maxTypedChars } from '../scoring';
 import { fetchBestKpm, MIN_CHARS_FOR_KPM } from '../ranking';
+import { saveKeyStats } from '../growth';
 import { safeOn } from './safeOn';
 
 export function registerPracticeHandlers(_io: Server, socket: Socket) {
@@ -24,6 +25,9 @@ export function registerPracticeHandlers(_io: Server, socket: Socket) {
       socket.emit('practice:error', { message: 'サーバーエラー' });
     }
   });
+
+  // キーごとの正解・ミス（練習・対戦の両方から届く）
+  safeOn(socket, 'key_stats', async ({ userId, keys }: { userId: string; keys: unknown }) => saveKeyStats(userId, keys));
 
   // 練習完了：スコア保存
   safeOn(

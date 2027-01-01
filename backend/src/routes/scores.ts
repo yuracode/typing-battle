@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { pool } from '../db/client';
 import { requireHost } from '../hostAuth';
 import { exportDetail, exportSummary } from '../exportCsv';
+import { fetchGrowth, fetchWeakKeys } from '../growth';
 import { deleteAllRecords, fetchBattleHistory, fetchRanking } from '../ranking';
 
 const router = Router();
@@ -33,6 +34,24 @@ router.get('/battles/:userId', async (req, res) => {
   }
 });
 
+// 成長グラフ（練習の1日ごとの速さと正確率）
+router.get('/growth/:userId', async (req, res) => {
+  try {
+    res.json(await fetchGrowth(req.params.userId));
+  } catch (err) {
+    res.status(500).json({ error: 'DB error' });
+  }
+});
+
+// 苦手キー
+router.get('/keys/:userId', async (req, res) => {
+  try {
+    res.json(await fetchWeakKeys(req.params.userId));
+  } catch (err) {
+    res.status(500).json({ error: 'DB error' });
+  }
+});
+
 // ランキング
 // ?sort=chars|kpm|accuracy|wins &period=today|week|all &language=all|japanese|java|... &userId=自分
 router.get('/ranking', async (req, res) => {
@@ -55,7 +74,7 @@ router.get('/export', requireHost, async (req, res) => {
   }
 });
 
-// 全履歴削除（先生用。スコアと対戦履歴）
+// 全履歴削除（先生用。スコア・対戦履歴・苦手キー）
 router.delete('/all', requireHost, async (_req, res) => {
   try {
     res.json({ deleted: await deleteAllRecords() });

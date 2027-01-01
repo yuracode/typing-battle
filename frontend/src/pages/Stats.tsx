@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'react';
 import { ScoreRecord } from '../types';
+import Growth from '../components/Growth';
+import WeakKeys from '../components/WeakKeys';
 
 function calcKpm(s: ScoreRecord): number {
   return s.duration_ms > 0 ? Math.round(s.typed_chars * 60000 / s.duration_ms) : 0;
@@ -97,6 +99,9 @@ export default function Stats({ userId, nickname, onBack }: Props) {
           <p className="text-slate-500 dark:text-slate-400 text-sm mt-1">対戦回数（最新20戦）</p>
         </div>
       </div>
+
+      <Growth userId={userId} />
+      <WeakKeys userId={userId} />
 
       {/* 練習ベスト */}
       {practiceScores.length > 0 && (

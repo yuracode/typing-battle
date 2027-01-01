@@ -58,3 +58,19 @@ test('IME で確定した複数文字を1文字ずつ判定する', () => {
   fireEvent.compositionEnd(screen.getByLabelText('タイピング入力'), { data: '日本' });
   expect(onComplete).toHaveBeenCalledTimes(1);
 });
+
+test('ミスは打つべきだったキーとして数え、打ち直しや IME の文字は二重に数えない', () => {
+  const keys = (mode: 'direct' | 'romaji', target: string, input: string[]) => {
+    const onKey = vi.fn();
+    render(<TypingInput mode={mode} target={target} startTime={Date.now() - 60_000} onProgress={() => {}} onComplete={() => {}} onKey={onKey} />);
+    for (const key of input) fireEvent.keyDown(screen.getByLabelText('タイピング入力'), { key });
+    cleanup();
+    return onKey.mock.calls;
+  };
+  expect(keys('romaji', 'しか', ['s', 'x', 'h', 'i', 'k', 'Backspace', 'k', 'z', 'a'])).toEqual([
+    ['s', true], ['i', false], ['h', true], ['i', true], ['k', true], ['a', false], ['a', true],
+  ]);
+  expect(keys('direct', '    a\nB', ['Tab', 'a', 'x', 'Enter', 'b', 'B'])).toEqual([
+    ['\t', true], ['a', true], ['\n', false], ['\n', true], ['B', false], ['B', true],
+  ]);
+});

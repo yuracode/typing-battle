@@ -151,10 +151,10 @@ export async function fetchBattleHistory(userId: string) {
   return rows;
 }
 
-/** 練習・対戦のスコアと対戦履歴をすべて消し、消したスコアの件数を返す */
+/** 練習・対戦のスコア、対戦履歴、苦手キーの記録をすべて消し、消したスコアの件数を返す */
 export async function deleteAllRecords(): Promise<number | null> {
   const { rowCount } = await pool.query(
-    `WITH p AS (DELETE FROM battle_participants), b AS (DELETE FROM battle_sessions) DELETE FROM scores`
+    `WITH k AS (DELETE FROM key_stats), p AS (DELETE FROM battle_participants), b AS (DELETE FROM battle_sessions) DELETE FROM scores`
   );
   return rowCount;
 }

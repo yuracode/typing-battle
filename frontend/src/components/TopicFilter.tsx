@@ -18,6 +18,8 @@ const OPTIONS: Option[] = [
   { value: 'sql',        label: 'SQL',        color: 'bg-teal-700   hover:bg-teal-600   data-[active=true]:bg-teal-500'   },
 ];
 
+export const themeLabel = (value: string) => OPTIONS.find((o) => o.value === value)?.label ?? value;
+
 /** APIクエリパラメータに変換 */
 export function filterToParams(filter: TopicFilterValue): URLSearchParams {
   const p = new URLSearchParams();

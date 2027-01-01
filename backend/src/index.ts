@@ -11,6 +11,7 @@ import scoresRouter from './routes/scores';
 import usersRouter from './routes/users';
 import hostRouter from './routes/host';
 import { announceHostPin } from './hostAuth';
+import { ensureKeyStatsTable } from './growth';
 import eventRouter, { ensureEventTable } from './routes/event';
 
 dotenv.config();
@@ -59,16 +60,17 @@ io.on('connection', (socket) => {
 const PORT = process.env.PORT || 3001;
 ensureEventTable().catch((err) => console.error('event_results table init failed', err));
 
-/** お題の列がないと出題できないので、DBの起動を待って成功するまで繰り返す */
-async function migrateTopics() {
+/** 既存DBに足りない列・テーブルを追加する。ないと出題できないので、DBの起動を待って成功するまで繰り返す */
+async function migrate() {
   try {
     await ensureTopicColumns();
+    await ensureKeyStatsTable();
   } catch (err) {
-    console.error('topics テーブルの更新に失敗。3秒後に再試行します', err);
-    setTimeout(migrateTopics, 3000);
+    console.error('データベースの更新に失敗。3秒後に再試行します', err);
+    setTimeout(migrate, 3000);
   }
 }
-void migrateTopics();
+void migrate();
 
 httpServer.listen(PORT, () => {
   console.log(`🚀 Server running on http://localhost:${PORT}`);

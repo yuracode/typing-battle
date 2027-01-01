@@ -10,6 +10,8 @@ vi.mock('../src/db/client', () => ({ pool: { query: (...args: unknown[]) => db.q
 
 import { deleteAllRecords, fetchBattleHistory, fetchBestKpm, fetchRanking, saveBattle } from '../src/ranking';
 
+import { ensureKeyStatsTable, fetchGrowth, fetchWeakKeys, parseKeys, saveKeyStats } from '../src/growth';
+
 let pg: PGlite;
 const JAPANESE = 1;
 const JAVA = 2;
@@ -25,7 +27,7 @@ beforeAll(async () => {
 }, 30_000);
 
 beforeEach(async () => {
-  await pg.exec('DELETE FROM battle_participants; DELETE FROM battle_sessions; DELETE FROM scores; DELETE FROM users');
+  await pg.exec('DELETE FROM key_stats; DELETE FROM battle_participants; DELETE FROM battle_sessions; DELETE FROM scores; DELETE FROM users');
 });
 
 async function user(nickname: string): Promise<string> {
@@ -144,7 +146,46 @@ test('全削除でスコアと対戦履歴が消える', async () => {
   const [a, b] = [await user('a'), await user('b')];
   await score(a, { chars: 10 });
   await battle([[a, 50], [b, 40]]);
+  await saveKeyStats(a, { a: [5, 5] });
   expect(await deleteAllRecords()).toBe(1);
   expect(await names({})).toEqual([]);
   expect(await fetchBattleHistory(a)).toEqual([]);
+  expect((await fetchWeakKeys(a)).enough).toBe(false);
+});
+
+test('苦手キー: ミスの割合順。打鍵が少ないキーと30日より前の記録は除く', async () => {
+  await ensureKeyStatsTable(); // 既にあっても失敗しない
+  const [a, b] = [await user('a'), await user('b')];
+  await saveKeyStats(a, { k: [6, 2], s: [40, 4], e: [30, 0], q: [0, 9] });
+  await saveKeyStats(a, { k: [4, 0], '\n': [5, 5] });
+  await saveKeyStats(b, { s: [0, 50] });
+  await pg.query(`INSERT INTO key_stats SELECT user_id, 'z', day - 30, 0, 100 FROM key_stats WHERE user_id = $1 LIMIT 1`, [a]);
+  expect(await fetchWeakKeys(a)).toEqual({
+    days: 30, enough: true,
+    keys: [{ key: '\n', hits: 5, misses: 5 }, { key: 'k', hits: 10, misses: 2 }, { key: 's', hits: 40, misses: 4 }],
+  });
+});
+
+test.each([[null], [{}], [{ ab: [1, 1] }], [{ あ: [1, 1] }], [{ a: [-1, 0] }], [{ a: [1] }], [{ a: [9999, 2] }], [{ a: 'x' }]])(
+  '苦手キー: 不正なデータ %j は保存しない', (keys) => { expect(parseKeys(keys)).toBeNull(); }
+);
+
+test('成長グラフ: 日本時間の1日ごと・テーマ別に、練習だけを集計する', async () => {
+  const a = await user('a');
+  // 日本時間の昨日 23:59 と今日 0:00
+  const midnight = `(date_trunc('day', NOW() AT TIME ZONE 'Asia/Tokyo') AT TIME ZONE 'Asia/Tokyo')`;
+  await score(a, { chars: 100, acc: 90, at: `${midnight} - INTERVAL '1 minute'` });
+  await score(a, { chars: 300, acc: 100, at: midnight });
+  await score(a, { chars: 100, acc: 80, ms: 20_000, at: midnight });
+  await score(a, { chars: 50, topic: JAVA, at: midnight });
+  await score(a, { chars: 999, mode: 'battle' });
+  await score(a, { chars: 100, at: `NOW() - INTERVAL '91 days'` });
+  const rows = await fetchGrowth(a);
+  expect(rows.map(({ day, ...r }: any) => r)).toEqual(expect.arrayContaining([
+    { theme: 'japanese', chars: 100, kpm: 100, accuracy: 90 },
+    { theme: 'japanese', chars: 400, kpm: 300, accuracy: 95 },
+    { theme: 'java', chars: 50, kpm: 50, accuracy: 100 },
+  ]));
+  expect(rows).toHaveLength(3);
+  expect(rows[0].day < rows[1].day).toBe(true);
 });

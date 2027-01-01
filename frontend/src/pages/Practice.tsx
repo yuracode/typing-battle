@@ -3,6 +3,7 @@ import { Socket } from 'socket.io-client';
 import { Problem, ScoreRecord } from '../types';
 import TypingInput from '../components/TypingInput';
 import TopicFilterBar, { TopicFilterValue, filterToParams } from '../components/TopicFilter';
+import { useKeyStats } from '../hooks/useKeyStats';
 import { toHiragana } from '../utils/romajiEngine';
 
 interface Props {
@@ -47,6 +48,7 @@ export default function Practice({ socket, nickname, userId, onBack, onViewStats
     setProblem(topic);
     setProblemSeq((n) => n + 1);
   };
+  const { recordKey, flushKeys } = useKeyStats(socket, userId, problemSeq);
   const [startTime, setStartTime] = useState<number | null>(null);
   const [result, setResult] = useState<{ wpm: number; accuracy: number; durationMs?: number; mistakes?: number; typedChars?: number } | null>(null);
   const [history, setHistory] = useState<ScoreRecord[]>([]);
@@ -157,6 +159,7 @@ export default function Practice({ socket, nickname, userId, onBack, onViewStats
   }, [phase, timeLimit]);
 
   const finalizeSession = () => {
+    flushKeys();
     const stats = sessionStatsRef.current;
     const current = currentTopicStatsRef.current;
     const start = sessionStartRef.current;
@@ -314,6 +317,7 @@ export default function Practice({ socket, nickname, userId, onBack, onViewStats
   };
 
   const handleComplete = (wpm: number, accuracy: number, durationMs?: number, mistakes?: number, typedChars?: number) => {
+    flushKeys();
     // 1お題ごとのスコアは常に保存
     if (problem) {
       socket.emit('practice:complete', {
@@ -529,6 +533,7 @@ export default function Practice({ socket, nickname, userId, onBack, onViewStats
                   target={targetText}
                   onProgress={handleProgress}
                   onComplete={handleComplete}
+                  onKey={recordKey}
                   disabled={phase === 'done'}
                   startTime={startTime}
                 />

@@ -47,7 +47,7 @@ beforeAll(async () => {
 }, 30_000);
 afterAll(() => { server.close(); });
 beforeEach(async () => {
-  await pg.exec(`DELETE FROM battle_participants; DELETE FROM battle_sessions; DELETE FROM scores; DELETE FROM users;
+  await pg.exec(`DELETE FROM key_stats; DELETE FROM battle_participants; DELETE FROM battle_sessions; DELETE FROM scores; DELETE FROM users;
                  DELETE FROM topics WHERE custom; UPDATE topics SET enabled = TRUE`);
 });
 

@@ -127,7 +127,7 @@ export default function Lobby({ onEnter, onViewRanking, onManageTopics }: Props)
             ) : (
               <div className="bg-red-50 dark:bg-red-900/30 border border-red-300 dark:border-red-700 rounded-xl p-4 space-y-3">
                 <p className="text-red-600 dark:text-red-300 text-sm text-center font-bold">
-                  ⚠️ 全員のスコア履歴と対戦履歴を完全に削除します。<br />この操作は元に戻せません。
+                  ⚠️ 全員のスコア履歴・対戦履歴・苦手キーの記録を完全に削除します。<br />この操作は元に戻せません。
                 </p>
                 <div className="flex gap-2">
                   <button

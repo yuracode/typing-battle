@@ -6,6 +6,7 @@ import ProgressBar from '../components/ProgressBar';
 import Countdown from '../components/Countdown';
 import TopicFilterBar, { TopicFilterValue, filterToTopicFilter } from '../components/TopicFilter';
 import { getHostPin, isHostUrl } from '../utils/hostPin';
+import { useKeyStats } from '../hooks/useKeyStats';
 import { toHiragana } from '../utils/romajiEngine';
 
 interface Props {
@@ -41,6 +42,8 @@ export default function Battle({ socket, nickname, userId, onBack, onFinish }: P
   const [myFinished, setMyFinished] = useState(false);
   // 現在のお題の打鍵状況（スキップ時に送る）
   const currentTypingRef = useRef({ typedChars: 0, mistakes: 0 });
+
+  const { recordKey, flushKeys } = useKeyStats(socket, userId, currentTopicIndex);
 
   const doJoin = () =>
     socket.emit('join_battle', { nickname, userId, isHost, ...(isHost && { hostPin: getHostPin() }) });
@@ -131,12 +134,14 @@ export default function Battle({ socket, nickname, userId, onBack, onFinish }: P
 
   const handleComplete = (_wpm: number, _accuracy: number, durationMs?: number, mistakes?: number, typedChars?: number) => {
     if (myFinished) return;
+    flushKeys();
     setMyFinished(true); // 次の問題が届くまで一時的に無効化
     socket.emit('typing_complete', { typedChars: typedChars ?? 0, mistakes: mistakes ?? 0, durationMs: durationMs ?? 0 });
   };
 
   const handleSkip = () => {
     if (myFinished) return;
+    flushKeys();
     setMyFinished(true);
     socket.emit('skip_topic', currentTypingRef.current);
   };
@@ -328,6 +333,7 @@ export default function Battle({ socket, nickname, userId, onBack, onFinish }: P
                 target={targetText}
                 onProgress={handleProgress}
                 onComplete={handleComplete}
+                onKey={recordKey}
                 disabled={myFinished}
                 startTime={startTime}
               />

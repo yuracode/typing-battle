@@ -83,7 +83,7 @@ async function start(host: Socket, timeLimit: number) {
 }
 
 test.each([
-  'join_battle', 'typing_progress', 'typing_complete', 'skip_topic', 'practice:start', 'practice:complete',
+  'join_battle', 'typing_progress', 'typing_complete', 'skip_topic', 'practice:start', 'practice:complete', 'key_stats',
 ])('%s に不正なデータが来てもサーバーは動き続ける', async (event) => {
   const bad = await client();
   bad.emit(event); // 引数なし

@@ -14,6 +14,8 @@ interface Props {
   target: string;
   onProgress: (progress: number, wpm: number, typedChars: number, mistakes: number) => void;
   onComplete: (wpm: number, accuracy: number, durationMs?: number, mistakes?: number, typedChars?: number) => void;
+  /** 1打ごとの正誤。key は打つべきだったキー（苦手キーの分析用） */
+  onKey?: (key: string, correct: boolean) => void;
   disabled?: boolean;
   startTime: number | null;
   /** large: イベント用の大画面表示（文字を大きく・次に打つキーを強調） */
@@ -42,6 +44,7 @@ export default function TypingInput({
   target,
   onProgress,
   onComplete,
+  onKey,
   disabled,
   startTime,
   size = 'normal',
@@ -63,10 +66,11 @@ export default function TypingInput({
   const typedCharsRef = useRef(0);
   // これまでに到達した最も先の位置。戻って打ち直した分を二重に数えないために使う
   const furthestRef = useRef(0);
-  const countKey = (position: number) => {
+  const countKey = (position: number, key: string) => {
     if (position <= furthestRef.current) return;
     furthestRef.current = position;
     typedCharsRef.current++;
+    onKey?.(key, true);
   };
   // IME 変換中フラグ
   const [isComposing, setIsComposing] = useState(false);
@@ -100,9 +104,9 @@ export default function TypingInput({
   }, [disabled, isComposing]);
 
   // ─── direct モード: 正しい入力で newPos まで進める ───
-  const advanceDirect = (newPos: number, elapsed: number) => {
+  const advanceDirect = (newPos: number, elapsed: number, key: string) => {
     const { mistakes } = directRef.current;
-    countKey(newPos);
+    countKey(newPos, key);
     setDirect({ ...directRef.current, position: newPos });
     const typed = typedCharsRef.current;
     const wpm = calcWpm(typed, elapsed);
@@ -116,6 +120,7 @@ export default function TypingInput({
   const missDirect = (elapsed: number) => {
     const { position } = directRef.current;
     const mistakes = directRef.current.mistakes + 1;
+    onKey?.(target[position], false);
     setDirect({ position, mistakes, flash: true });
     setTimeout(() => setDirect({ ...directRef.current, flash: false }), 150);
     const typed = typedCharsRef.current;
@@ -128,7 +133,7 @@ export default function TypingInput({
     const { position } = directRef.current;
     if (position >= target.length) return; // 既に完了済みなら無視
     const elapsed = Date.now() - startTime;
-    if (ch === target[position]) advanceDirect(position + 1, elapsed);
+    if (ch === target[position]) advanceDirect(position + 1, elapsed, ch);
     else missDirect(elapsed);
   };
 
@@ -170,7 +175,9 @@ export default function TypingInput({
         const s = result.newState;
         // 「nn」の2打目はトークンも buffer も進まないので 0.5 だけ先とみなす
         const extraN = engine.afterSingleN && actualKey === 'n' ? 0.5 : 0;
-        countKey(s.tokenIdx * 100 + s.buffer.length + extraN);
+        countKey(s.tokenIdx * 100 + s.buffer.length + extraN, actualKey);
+      } else if (result.newState.mistakes > engine.mistakes) {
+        onKey?.(getHint(engine.tokens[engine.tokenIdx], engine.buffer).remaining[0], false);
       }
 
       const progress = getProgress(result.newState);
@@ -195,7 +202,7 @@ export default function TypingInput({
       // Tab: 次の4文字がすべてスペースなら +4進める（1打鍵としてカウント）、それ以外はミス
       if (key === 'Tab') {
         const { position } = directRef.current;
-        if (target.slice(position, position + 4) === '    ') advanceDirect(position + 4, elapsed);
+        if (target.slice(position, position + 4) === '    ') advanceDirect(position + 4, elapsed, '\t');
         else missDirect(elapsed);
         return;
       }
