@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { hostHeaders, isHostUrl } from '../utils/hostPin';
 import { EventRank, RANK_STYLE, RANK_THRESHOLDS } from '../event/config';
 
 interface Row {
@@ -20,7 +21,7 @@ const POLL_MS = 5000;
 
 /** 投影用ランキング（?event=board）。5秒ごとに自動更新 */
 export default function EventBoard({ onBack }: Props) {
-  const isHost = new URLSearchParams(window.location.search).get('host') === '1';
+  const isHost = isHostUrl();
   const [rows, setRows] = useState<Row[]>([]);
   const [confirm, setConfirm] = useState(false);
 
@@ -41,7 +42,8 @@ export default function EventBoard({ onBack }: Props) {
   const handleDeleteAll = async () => {
     setConfirm(false);
     try {
-      const res = await fetch('/api/event/results', { method: 'DELETE' });
+      const res = await fetch('/api/event/results', { method: 'DELETE', headers: hostHeaders() });
+      if (!res.ok) throw new Error('delete failed');
       const data = await res.json();
       alert(`✅ ${data.deleted} 件を削除しました`);
       load();

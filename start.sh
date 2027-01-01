@@ -29,7 +29,7 @@ npm run build
 echo ""
 IP=$(hostname -I | awk '{print $1}')
 echo "✅ 起動完了！ http://${IP}:3001 でアクセスできます"
-echo "   先生URL:            http://${IP}:3001/?host=1"
+echo "   先生URL:            http://${IP}:3001/?host=1 （PINはこの後の起動ログに表示）"
 echo "   イベント参加者URL:  http://${IP}:3001/?event=1"
 echo "   イベント投影用URL:  http://${IP}:3001/?event=board"
 echo ""

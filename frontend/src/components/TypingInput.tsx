@@ -25,6 +25,11 @@ function calcWpm(charCount: number, elapsedMs: number): number {
   return Math.round((charCount / 5) / (elapsedMs / 60000));
 }
 
+function calcAccuracy(typed: number, mistakes: number): number {
+  const total = typed + mistakes;
+  return total > 0 ? Math.round((typed / total) * 100) : 100;
+}
+
 // ─── direct モード用 state ───
 interface DirectState {
   position: number;
@@ -47,15 +52,29 @@ export default function TypingInput({
   // romaji モード
   const [engine, setEngine] = useState<EngineState | null>(null);
   // direct モード
-  const [direct, setDirect] = useState<DirectState>({ position: 0, mistakes: 0, flash: false });
+  const [direct, setDirectState] = useState<DirectState>({ position: 0, mistakes: 0, flash: false });
+  // IME 確定時は1イベントで複数文字を処理するため、最新値を ref でも持つ
+  const directRef = useRef(direct);
+  const setDirect = (next: DirectState) => {
+    directRef.current = next;
+    setDirectState(next);
+  };
   // 打鍵数カウンター
   const typedCharsRef = useRef(0);
+  // これまでに到達した最も先の位置。戻って打ち直した分を二重に数えないために使う
+  const furthestRef = useRef(0);
+  const countKey = (position: number) => {
+    if (position <= furthestRef.current) return;
+    furthestRef.current = position;
+    typedCharsRef.current++;
+  };
   // IME 変換中フラグ
   const [isComposing, setIsComposing] = useState(false);
 
   // target / mode 変更時にリセット
   useEffect(() => {
     typedCharsRef.current = 0;
+    furthestRef.current = 0;
     if (mode === 'romaji') {
       setEngine({ tokens: tokenize(target), tokenIdx: 0, buffer: '', mistakes: 0 });
     } else {
@@ -80,35 +99,37 @@ export default function TypingInput({
     return () => clearInterval(interval);
   }, [disabled, isComposing]);
 
+  // ─── direct モード: 正しい入力で newPos まで進める ───
+  const advanceDirect = (newPos: number, elapsed: number) => {
+    const { mistakes } = directRef.current;
+    countKey(newPos);
+    setDirect({ ...directRef.current, position: newPos });
+    const typed = typedCharsRef.current;
+    const wpm = calcWpm(typed, elapsed);
+    onProgress(Math.round((newPos / target.length) * 100), wpm, typed, mistakes);
+    if (newPos === target.length) {
+      onComplete(wpm, calcAccuracy(typed, mistakes), elapsed, mistakes, typed);
+    }
+  };
+
+  // ─── direct モード: ミス ───
+  const missDirect = (elapsed: number) => {
+    const { position } = directRef.current;
+    const mistakes = directRef.current.mistakes + 1;
+    setDirect({ position, mistakes, flash: true });
+    setTimeout(() => setDirect({ ...directRef.current, flash: false }), 150);
+    const typed = typedCharsRef.current;
+    onProgress(Math.round((position / target.length) * 100), calcWpm(typed, elapsed), typed, mistakes);
+  };
+
   // ─── direct モード: 1文字を判定 ───
   const processDirectChar = (ch: string) => {
     if (!startTime) return;
+    const { position } = directRef.current;
+    if (position >= target.length) return; // 既に完了済みなら無視
     const elapsed = Date.now() - startTime;
-    setDirect((prev) => {
-      // 既に完了済みなら無視
-      if (prev.position >= target.length) return prev;
-
-      if (ch === target[prev.position]) {
-        typedCharsRef.current++;
-        const newPos = prev.position + 1;
-        const progress = Math.round((newPos / target.length) * 100);
-        const wpm = calcWpm(typedCharsRef.current, elapsed);
-        onProgress(progress, wpm, typedCharsRef.current, prev.mistakes);
-        if (newPos === target.length) {
-          const totalInput = typedCharsRef.current + prev.mistakes;
-          const accuracy = totalInput > 0 ? Math.round((typedCharsRef.current / totalInput) * 100) : 100;
-          onComplete(wpm, accuracy, elapsed, prev.mistakes, typedCharsRef.current);
-        }
-        return { ...prev, position: newPos };
-      } else {
-        const newMistakes = prev.mistakes + 1;
-        const progress = target.length > 0 ? Math.round((prev.position / target.length) * 100) : 0;
-        const wpm = calcWpm(typedCharsRef.current, elapsed);
-        onProgress(progress, wpm, typedCharsRef.current, newMistakes);
-        setTimeout(() => setDirect((p) => ({ ...p, flash: false })), 150);
-        return { ...prev, mistakes: newMistakes, flash: true };
-      }
-    });
+    if (ch === target[position]) advanceDirect(position + 1, elapsed);
+    else missDirect(elapsed);
   };
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
@@ -137,7 +158,7 @@ export default function TypingInput({
         if (engine.buffer.length > 0) {
           setEngine({ ...engine, buffer: engine.buffer.slice(0, -1) });
         } else if (engine.tokenIdx > 0) {
-          setEngine({ ...engine, tokenIdx: engine.tokenIdx - 1, buffer: '' });
+          setEngine({ ...engine, tokenIdx: engine.tokenIdx - 1, buffer: '', afterSingleN: false });
         }
         return;
       }
@@ -145,15 +166,19 @@ export default function TypingInput({
       const result = processKey(engine, actualKey);
       setEngine(result.newState);
 
-      if (result.accepted) typedCharsRef.current++;
+      if (result.accepted) {
+        const s = result.newState;
+        // 「nn」の2打目はトークンも buffer も進まないので 0.5 だけ先とみなす
+        const extraN = engine.afterSingleN && actualKey === 'n' ? 0.5 : 0;
+        countKey(s.tokenIdx * 100 + s.buffer.length + extraN);
+      }
 
       const progress = getProgress(result.newState);
       const wpm = calcWpm(typedCharsRef.current, elapsed);
       onProgress(progress, wpm, typedCharsRef.current, result.newState.mistakes);
 
       if (result.accepted && result.allCompleted) {
-        const totalInput = typedCharsRef.current + result.newState.mistakes;
-        const accuracy = totalInput > 0 ? Math.round((typedCharsRef.current / totalInput) * 100) : 100;
+        const accuracy = calcAccuracy(typedCharsRef.current, result.newState.mistakes);
         onComplete(wpm, accuracy, elapsed, result.newState.mistakes, typedCharsRef.current);
       }
       return;
@@ -162,37 +187,16 @@ export default function TypingInput({
     // ─── direct モード ───
     if (mode === 'direct') {
       if (actualKey === 'Backspace') {
-        if (direct.position > 0) {
-          setDirect((prev) => ({ ...prev, position: prev.position - 1 }));
-        }
+        const { position } = directRef.current;
+        if (position > 0) setDirect({ ...directRef.current, position: position - 1 });
         return;
       }
 
-      // Tab: 次の4文字がすべてスペースなら +4進める（1打鍵としてカウント）
+      // Tab: 次の4文字がすべてスペースなら +4進める（1打鍵としてカウント）、それ以外はミス
       if (key === 'Tab') {
-        const pos = direct.position;
-        if (target.slice(pos, pos + 4) === '    ') {
-          typedCharsRef.current++;
-          const newPos = pos + 4;
-          const progress = Math.round((newPos / target.length) * 100);
-          const wpm = calcWpm(typedCharsRef.current, elapsed);
-          onProgress(progress, wpm, typedCharsRef.current, direct.mistakes);
-          setDirect((prev) => ({ ...prev, position: newPos }));
-
-          if (newPos === target.length) {
-            const totalInput = typedCharsRef.current + direct.mistakes;
-            const accuracy = totalInput > 0 ? Math.round((typedCharsRef.current / totalInput) * 100) : 100;
-            onComplete(wpm, accuracy, elapsed, direct.mistakes, typedCharsRef.current);
-          }
-        } else {
-          // 残りスペース3個以下 or 非スペース混在 → ミス扱い
-          const newMistakes = direct.mistakes + 1;
-          setDirect((prev) => ({ ...prev, mistakes: newMistakes, flash: true }));
-          const progress = target.length > 0 ? Math.round((pos / target.length) * 100) : 0;
-          const wpm = calcWpm(typedCharsRef.current, elapsed);
-          onProgress(progress, wpm, typedCharsRef.current, newMistakes);
-          setTimeout(() => setDirect((prev) => ({ ...prev, flash: false })), 150);
-        }
+        const { position } = directRef.current;
+        if (target.slice(position, position + 4) === '    ') advanceDirect(position + 4, elapsed);
+        else missDirect(elapsed);
         return;
       }
 

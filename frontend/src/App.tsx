@@ -7,6 +7,8 @@ import Battle from './pages/Battle';
 import Result from './pages/Result';
 import Stats from './pages/Stats';
 import Ranking from './pages/Ranking';
+import HostGate from './components/HostGate';
+import { isHostUrl } from './utils/hostPin';
 import ThemeToggle from './components/ThemeToggle';
 import Event from './pages/Event';
 import EventBoard from './pages/EventBoard';
@@ -18,6 +20,11 @@ const SOCKET_URL = import.meta.env.DEV ? 'http://localhost:3001' : window.locati
 const EVENT_PARAM = new URLSearchParams(window.location.search).get('event');
 
 export default function App() {
+  // 先生用URL（?host=1）は PIN を確認してから表示する
+  return isHostUrl() ? <HostGate><Main /></HostGate> : <Main />;
+}
+
+function Main() {
   const [page, setPage] = useState<AppPage>('lobby');
   const [eventView, setEventView] = useState<'play' | 'board' | null>(
     EVENT_PARAM === 'board' ? 'board' : EVENT_PARAM ? 'play' : null

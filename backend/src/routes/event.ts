@@ -2,6 +2,8 @@ import { Router } from 'express';
 import fs from 'fs';
 import path from 'path';
 import { pool } from '../db/client';
+import { requireHost } from '../hostAuth';
+import { isCount, isPlausibleSpeed } from '../scoring';
 
 const router = Router();
 
@@ -35,17 +37,28 @@ export async function ensureEventTable() {
   `);
 }
 
+// 検証用の上限。frontend/src/event/config.ts の時間や係数を当日変えても弾かないよう余裕を持たせる
+const MAX_EVENT_MS = 5 * 60 * 1000;
+const MAX_WEIGHT = 3;
+
 // 結果保存
 router.post('/results', async (req, res) => {
   const { nickname, totalScore, rank, typedChars, mistakes, steps } = req.body;
   if (!nickname || typeof totalScore !== 'number' || !['S', 'A', 'B', 'C'].includes(rank)) {
     return res.status(400).json({ error: 'Invalid payload' });
   }
+  if (
+    !isCount(totalScore) || !isCount(typedChars) || !isCount(mistakes) ||
+    !isPlausibleSpeed(typedChars, MAX_EVENT_MS) ||
+    totalScore > typedChars * MAX_WEIGHT
+  ) {
+    return res.status(400).json({ error: 'Implausible score' });
+  }
   try {
     const result = await pool.query(
       `INSERT INTO event_results (nickname, total_score, rank, typed_chars, mistakes, steps)
        VALUES ($1, $2, $3, $4, $5, $6) RETURNING *`,
-      [String(nickname).slice(0, 30), totalScore, rank, typedChars ?? 0, mistakes ?? 0, JSON.stringify(steps ?? [])]
+      [String(nickname).slice(0, 30), totalScore, rank, typedChars, mistakes, JSON.stringify(steps ?? [])]
     );
     res.json(result.rows[0]);
   } catch (err) {
@@ -67,7 +80,7 @@ router.get('/results', async (_req, res) => {
 });
 
 // 全削除（先生用）
-router.delete('/results', async (_req, res) => {
+router.delete('/results', requireHost, async (_req, res) => {
   try {
     const result = await pool.query('DELETE FROM event_results');
     res.json({ deleted: result.rowCount });

@@ -1,6 +1,8 @@
 import { Server, Socket } from 'socket.io';
 import { redis } from '../redis/client';
 import { pool } from '../db/client';
+import { isHostPin } from '../hostAuth';
+import { calcAccuracy, calcWpm, isCount, isPlausibleSpeed, maxTypedChars } from '../scoring';
 import { safeOn } from './safeOn';
 
 interface Player {
@@ -14,6 +16,9 @@ interface Player {
   completedCount: number;
   typedChars: number;
   currentTypedChars: number;
+  mistakes: number;        // 完了したお題のミス合計
+  currentMistakes: number;
+  topicStartedAt: number;  // 現在のお題を始めた時刻（サーバー計測）
   finishedAt: number | null;
 }
 
@@ -35,6 +40,22 @@ let battleTimer: NodeJS.Timeout | null = null;
 /** 途中から画面に入る人に渡す、開始からの経過時間 */
 function elapsedMs(session: BattleSession): number {
   return session.startTime ? Date.now() - session.startTime : 0;
+}
+
+/** 現在のお題の打鍵数として受け付けられる値か */
+function isValidTyping(session: BattleSession, player: Player, typedChars: unknown, mistakes: unknown): boolean {
+  return (
+    isCount(typedChars) && isCount(mistakes) &&
+    typedChars <= maxTypedChars(session.topics[player.topicIndex]) &&
+    isPlausibleSpeed(player.typedChars + typedChars, elapsedMs(session))
+  );
+}
+
+/** 全お題の合計から WPM と正確率を計算する */
+function updateStats(session: BattleSession, player: Player) {
+  const typed = player.typedChars + player.currentTypedChars;
+  player.accuracy = calcAccuracy(typed, player.mistakes + player.currentMistakes);
+  player.wpm = calcWpm(typed, elapsedMs(session));
 }
 
 // ── セッション操作の直列化ミューテックス ──
@@ -71,7 +92,12 @@ async function saveSession(session: BattleSession): Promise<void> {
 
 export function registerBattleHandlers(io: Server, socket: Socket) {
   // ロビー参加
-  safeOn(socket, 'join_battle', async ({ nickname, userId, isHost = false }: { nickname: string; userId: string; isHost?: boolean }) => {
+  safeOn(socket, 'join_battle', async ({ nickname, userId, isHost = false, hostPin }: { nickname: string; userId: string; isHost?: boolean; hostPin?: string }) => {
+    if (isHost && !isHostPin(hostPin)) {
+      socket.emit('battle_error', { message: '先生用PINが違います。ページを再読み込みしてPINを入力してください' });
+      return;
+    }
+    socket.data.isHost = isHost;
     await withSessionLock(async () => {
       let session = await getSession();
       const roomSize = (await io.in('battle_room').fetchSockets()).length;
@@ -139,7 +165,7 @@ export function registerBattleHandlers(io: Server, socket: Socket) {
         session.players[socket.id] = {
           userId, nickname, progress: 0, wpm: 0, accuracy: 0,
           finished: false, topicIndex: 0, completedCount: 0, typedChars: 0, currentTypedChars: 0,
-          finishedAt: null,
+          mistakes: 0, currentMistakes: 0, topicStartedAt: 0, finishedAt: null,
         };
       }
 
@@ -157,6 +183,7 @@ export function registerBattleHandlers(io: Server, socket: Socket) {
 
   // 対戦開始
   safeOn(socket, 'start_battle', async ({ topicFilter, timeLimit: requestedTimeLimit }: { topicFilter?: { type?: string; language?: string }; timeLimit?: number }) => {
+    if (!socket.data.isHost) return;
     // カウントダウン前のセットアップのみロック内で行う
     const sessionSnapshot = await withSessionLock(async () => {
       const session = await getSession();
@@ -199,6 +226,7 @@ export function registerBattleHandlers(io: Server, socket: Socket) {
 
       session.status = 'active';
       session.startTime = Date.now();
+      for (const p of Object.values(session.players)) p.topicStartedAt = session.startTime;
       await saveSession(session);
 
       io.to('battle_room').emit('battle_start', {
@@ -223,6 +251,7 @@ export function registerBattleHandlers(io: Server, socket: Socket) {
 
   // ホストによる強制終了
   safeOn(socket, 'force_end_battle', async () => {
+    if (!socket.data.isHost) return;
     await withSessionLock(async () => {
       const session = await getSession();
       if (!session || session.status !== 'active') return;
@@ -231,17 +260,19 @@ export function registerBattleHandlers(io: Server, socket: Socket) {
   });
 
   // タイピング進捗更新
-  safeOn(socket, 'typing_progress', async ({ progress, wpm, typedChars }: { progress: number; wpm: number; typedChars?: number }) => {
+  safeOn(socket, 'typing_progress', async ({ progress, typedChars, mistakes }: { progress: number; typedChars: number; mistakes: number }) => {
     await withSessionLock(async () => {
       const session = await getSession();
       if (!session || session.status !== 'active') return;
-      if (!session.players[socket.id]) return;
+      const player = session.players[socket.id];
+      if (!player || player.finished) return;
+      if (!isValidTyping(session, player, typedChars, mistakes)) return;
+      if (!isCount(progress) || progress > 100) return;
 
-      session.players[socket.id].progress = progress;
-      session.players[socket.id].wpm = wpm;
-      if (typedChars !== undefined) {
-        session.players[socket.id].currentTypedChars = typedChars;
-      }
+      player.progress = progress;
+      player.currentTypedChars = typedChars;
+      player.currentMistakes = mistakes;
+      updateStats(session, player);
       await saveSession(session);
 
       io.to('battle_room').emit('progress_update', { players: Object.values(session.players) });
@@ -249,7 +280,7 @@ export function registerBattleHandlers(io: Server, socket: Socket) {
   });
 
   // 1問完了
-  safeOn(socket, 'typing_complete', async ({ wpm, accuracy, typedChars, durationMs }: { wpm: number; accuracy: number; typedChars?: number; durationMs?: number }) => {
+  safeOn(socket, 'typing_complete', async ({ typedChars, mistakes, durationMs }: { typedChars: number; mistakes: number; durationMs?: number }) => {
     await withSessionLock(async () => {
       const session = await getSession();
       if (!session || session.status !== 'active') return;
@@ -258,18 +289,30 @@ export function registerBattleHandlers(io: Server, socket: Socket) {
       const player = session.players[socket.id];
       if (player.finished) return; // 既に全問完了済み
 
-      player.wpm = wpm;
-      player.accuracy = accuracy;
+      if (typedChars === 0 || !isValidTyping(session, player, typedChars, mistakes)) return;
+
+      // 所要時間は打鍵開始に近いクライアント計測を使い、ありえない値ならサーバー計測にする
+      const now = Date.now();
+      const measuredMs = now - player.topicStartedAt;
+      const duration =
+        isCount(durationMs) && durationMs <= measuredMs && isPlausibleSpeed(typedChars, durationMs)
+          ? durationMs
+          : measuredMs;
+
       player.completedCount++;
-      player.typedChars += typedChars ?? 0;
+      player.typedChars += typedChars;
+      player.mistakes += mistakes;
       player.currentTypedChars = 0;
+      player.currentMistakes = 0;
+      player.topicStartedAt = now;
+      updateStats(session, player);
 
       // DB に保存（失敗しても対戦は続行する。ここで止まると次の問題が届かず入力できなくなる）
       const currentTopic = session.topics[player.topicIndex];
       try {
         await pool.query(
           `INSERT INTO scores (user_id, topic_id, mode, wpm, accuracy, typed_chars, duration_ms) VALUES ($1, $2, 'battle', $3, $4, $5, $6)`,
-          [player.userId, currentTopic.id, wpm, accuracy, typedChars ?? 0, durationMs ?? 0]
+          [player.userId, currentTopic.id, calcWpm(typedChars, duration), calcAccuracy(typedChars, mistakes), typedChars, duration]
         );
       } catch (err) {
         console.error('対戦スコアの保存に失敗', err);

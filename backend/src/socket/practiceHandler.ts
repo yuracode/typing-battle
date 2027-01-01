@@ -1,5 +1,6 @@
 import { Server, Socket } from 'socket.io';
 import { query } from '../db/client';
+import { calcWpm, isCount, isPlausibleSpeed, maxTypedChars } from '../scoring';
 import { safeOn } from './safeOn';
 
 export function registerPracticeHandlers(_io: Server, socket: Socket) {
@@ -30,23 +31,31 @@ export function registerPracticeHandlers(_io: Server, socket: Socket) {
     async ({
       userId,
       topicId,
-      wpm,
       accuracy,
       typedChars,
       durationMs,
     }: {
       userId: string;
       topicId: number;
-      wpm: number;
       accuracy: number;
-      typedChars?: number;
-      durationMs?: number;
+      typedChars: number;
+      durationMs: number;
     }) => {
       try {
+        const [topic] = await query('SELECT * FROM topics WHERE id = $1', [topicId]);
+        if (
+          !topic ||
+          !isCount(typedChars) || typedChars === 0 || typedChars > maxTypedChars(topic) ||
+          !Number.isInteger(durationMs) || durationMs < 0 || !isPlausibleSpeed(typedChars, durationMs) ||
+          !isCount(accuracy) || accuracy > 100
+        ) {
+          socket.emit('practice:error', { message: 'スコアが正しくないため保存できませんでした' });
+          return;
+        }
         const rows = await query(
           `INSERT INTO scores (user_id, topic_id, mode, wpm, accuracy, typed_chars, duration_ms)
            VALUES ($1, $2, 'practice', $3, $4, $5, $6) RETURNING *`,
-          [userId, topicId, wpm, accuracy, typedChars ?? 0, durationMs ?? 0]
+          [userId, topicId, calcWpm(typedChars, durationMs), accuracy, typedChars, durationMs]
         );
         socket.emit('practice:saved', { score: rows[0] });
       } catch (err) {

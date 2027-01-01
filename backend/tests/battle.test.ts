@@ -5,7 +5,10 @@ import { io as connect, Socket } from 'socket.io-client';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 
 // Docker なしで動くよう、DB と Redis だけ差し替える（Socket.IO は本物を使う）
-const mocks = vi.hoisted(() => ({ store: new Map<string, string>(), dbQuery: vi.fn() }));
+const mocks = vi.hoisted(() => {
+  process.env.HOST_PIN = 'test-pin';
+  return { store: new Map<string, string>(), dbQuery: vi.fn() };
+});
 vi.mock('../src/redis/client', () => ({
   redis: {
     get: async (k: string) => mocks.store.get(k) ?? null,
@@ -64,7 +67,7 @@ async function client(): Promise<Socket> {
 async function join(name: string, isHost = false): Promise<Socket> {
   const s = await client();
   const joined = next(s, 'battle_joined');
-  s.emit('join_battle', { nickname: name, userId: `id-${name}`, isHost });
+  s.emit('join_battle', { nickname: name, userId: `id-${name}`, isHost, hostPin: isHost ? 'test-pin' : undefined });
   await joined;
   return s;
 }
@@ -95,7 +98,7 @@ test('スコア保存でDBエラーが起きても次の問題へ進める', asy
   await start(host, 60);
   mocks.dbQuery.mockRejectedValueOnce(new Error('DB down'));
   const nextTopic = next(student, 'next_topic');
-  student.emit('typing_complete', { wpm: 10, accuracy: 100, typedChars: 6, durationMs: 1000 });
+  student.emit('typing_complete', { typedChars: 6, mistakes: 0, durationMs: 1000 });
   expect((await nextTopic).topicIndex).toBe(1);
 });
 
@@ -132,7 +135,7 @@ test('対戦中に先生が入り直すと観戦に戻り、強制終了でき�
   const again = await client();
   const started = next(again, 'battle_start');
   const progress = next(again, 'progress_update');
-  again.emit('join_battle', { nickname: 'host', userId: 'id-host', isHost: true });
+  again.emit('join_battle', { nickname: 'host', userId: 'id-host', isHost: true, hostPin: 'test-pin' });
   expect(await started).toMatchObject({ timeLimit: 60, elapsedMs: 20_000 });
   // 先生は参加者に含まれない
   expect((await progress).players.map((p: any) => p.nickname)).toEqual(['student']);
@@ -158,4 +161,71 @@ test('学生の再接続時に経過時間が届く。途中参加は引き続�
   const error = next(late, 'battle_error');
   late.emit('join_battle', { nickname: 'late', userId: 'id-late' });
   expect((await error).message).toContain('既に開始');
+});
+
+test('学生は対戦を開始・強制終了できない', async () => {
+  const host = await join('host', true);
+  const student = await join('student');
+  const countdown = vi.fn();
+  host.on('battle_countdown', countdown);
+  student.emit('start_battle', { timeLimit: 60 });
+  await join('other'); // サーバーとの往復を待つ
+  expect(countdown).not.toHaveBeenCalled();
+
+  await start(host, 60);
+  const ended = vi.fn();
+  host.on('battle_end', ended);
+  student.emit('force_end_battle');
+  const progress = next(host, 'progress_update');
+  student.emit('typing_progress', { progress: 50, typedChars: 3, mistakes: 0 });
+  await progress;
+  expect(ended).not.toHaveBeenCalled();
+});
+
+test('PINが違うと先生として参加できない', async () => {
+  const s = await client();
+  const error = next(s, 'battle_error');
+  s.emit('join_battle', { nickname: 'x', userId: 'x', isHost: true, hostPin: 'wrong' });
+  expect((await error).message).toContain('PIN');
+});
+
+test('正確率は全問の合計で計算し、ありえないスコアは無視する', async () => {
+  const host = await join('host', true);
+  const student = await join('student');
+  await start(host, 60);
+  await vi.advanceTimersByTimeAsync(10_000);
+
+  student.emit('typing_progress', { progress: 50, typedChars: 99_999, mistakes: 0 });
+  student.emit('typing_complete', { typedChars: 99_999, mistakes: 0, durationMs: 1 });
+
+  let moved = next(student, 'next_topic');
+  student.emit('typing_complete', { typedChars: 6, mistakes: 6, durationMs: 5000 }); // 50%
+  expect((await moved).topicIndex).toBe(1);
+  moved = next(student, 'next_topic');
+  student.emit('typing_complete', { typedChars: 6, mistakes: 0, durationMs: 0 }); // 100%
+  await moved;
+
+  const end = next(host, 'battle_end');
+  host.emit('force_end_battle');
+  expect((await end).rankings[0]).toMatchObject({ typedChars: 12, accuracy: 67, completedCount: 2 });
+});
+
+test.each([
+  ['打鍵数がお題より多い', { typedChars: 7, durationMs: 5000, accuracy: 100 }],
+  ['正確率が100%を超える', { typedChars: 6, durationMs: 5000, accuracy: 999 }],
+  ['打鍵数がない', { durationMs: 5000, accuracy: 100 }],
+])('練習: %s スコアは保存しない', async (_name, score) => {
+  const s = await client();
+  const error = next(s, 'practice:error');
+  s.emit('practice:complete', { userId: 'u', topicId: 1, ...score });
+  await error;
+  expect(mocks.dbQuery.mock.calls.some(([sql]) => sql.includes('INSERT'))).toBe(false);
+});
+
+test('練習: 正しいスコアは保存し、WPMはサーバーで計算する', async () => {
+  const s = await client();
+  const saved = next(s, 'practice:saved');
+  s.emit('practice:complete', { userId: 'u', topicId: 1, typedChars: 6, durationMs: 6000, accuracy: 90, wpm: 9999 });
+  await saved;
+  expect(mocks.dbQuery.mock.lastCall![1]).toEqual(['u', 1, 12, 90, 6, 6000]);
 });

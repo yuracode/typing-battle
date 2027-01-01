@@ -93,12 +93,20 @@ IPアドレスが自動表示されるので、学生はそのURLにアクセス
 cd backend && npm run db:seed
 ```
 
-## 先生向け：対戦を強制スタートする
+## 先生用PIN
 
-学生の入室を待たずに対戦を開始したい場合、ブラウザのコンソールで以下を実行：
+`?host=1` の画面を開くとPINを求められます。対戦の開始・強制終了と履歴の削除は、PINを入力した先生だけが行えます。
 
-```js
-socket.emit('battle:force_start')
+- **固定する場合**：`backend/.env.example` を `backend/.env` にコピーし、`HOST_PIN` を設定して再起動
+- **未設定の場合**：起動するたびに8桁のPINが自動発行され、バックエンドの起動ログに表示されます
+
+## テスト
+
+Docker を起動していなくても実行できます。
+
+```bash
+cd backend && npm test
+cd frontend && npm test
 ```
 
 ## ディレクトリ構成

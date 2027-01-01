@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { AppPage } from '../types';
+import { hostHeaders, isHostUrl } from '../utils/hostPin';
 
 interface Props {
   onEnter: (nickname: string, page: AppPage) => void;
@@ -9,7 +10,7 @@ interface Props {
 const STORAGE_KEY = 'typing_battle_nickname';
 
 export default function Lobby({ onEnter, onViewRanking }: Props) {
-  const isHost = new URLSearchParams(window.location.search).get('host') === '1';
+  const isHost = isHostUrl();
   const [nickname, setNickname] = useState(() => localStorage.getItem(STORAGE_KEY) ?? '');
   const [error, setError] = useState('');
   const [deleteStatus, setDeleteStatus] = useState<'idle' | 'confirm' | 'done'>('idle');
@@ -17,7 +18,8 @@ export default function Lobby({ onEnter, onViewRanking }: Props) {
   const handleDeleteAll = async () => {
     setDeleteStatus('idle');
     try {
-      const res = await fetch('/api/scores/all', { method: 'DELETE' });
+      const res = await fetch('/api/scores/all', { method: 'DELETE', headers: hostHeaders() });
+      if (!res.ok) throw new Error('delete failed');
       const data = await res.json();
       alert(`✅ ${data.deleted} 件の履歴を削除しました。`);
       setDeleteStatus('done');

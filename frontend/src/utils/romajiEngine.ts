@@ -81,6 +81,8 @@ export interface EngineState {
   tokenIdx: number;  // 現在処理中のトークン位置
   buffer: string;    // 現在のトークンに対して入力済みのローマ字
   mistakes: number;  // ミス回数（誤キー押下）
+  /** 直前の「ん」を n 1打で確定した状態。続けて n が来ても nn と打ったものとして受け付ける */
+  afterSingleN?: boolean;
 }
 
 // ─── トークン生成 ───
@@ -161,6 +163,16 @@ export function processKey(state: EngineState, key: string): ProcessResult {
     return { accepted: false, tokenCompleted: false, allCompleted: true, newState: state };
   }
 
+  // n 1打で確定済みの「ん」に対する2打目の n（次のかなは n で始まらないので曖昧さはない）
+  if (state.afterSingleN && key === 'n') {
+    return {
+      accepted: true,
+      tokenCompleted: false,
+      allCompleted: false,
+      newState: { tokens, tokenIdx, buffer, mistakes },
+    };
+  }
+
   const token = tokens[tokenIdx];
   const candidate = buffer + key;
 
@@ -172,7 +184,10 @@ export function processKey(state: EngineState, key: string): ProcessResult {
       accepted: true,
       tokenCompleted: true,
       allCompleted,
-      newState: { tokens, tokenIdx: newIdx, buffer: '', mistakes },
+      newState: {
+        tokens, tokenIdx: newIdx, buffer: '', mistakes,
+        afterSingleN: token.kana === 'ん' && candidate === 'n',
+      },
     };
   }
 

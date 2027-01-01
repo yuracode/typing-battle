@@ -5,6 +5,7 @@ import TypingInput from '../components/TypingInput';
 import ProgressBar from '../components/ProgressBar';
 import Countdown from '../components/Countdown';
 import TopicFilterBar, { TopicFilterValue, filterToTopicFilter } from '../components/TopicFilter';
+import { getHostPin, isHostUrl } from '../utils/hostPin';
 import { toHiragana } from '../utils/romajiEngine';
 
 interface Props {
@@ -18,7 +19,7 @@ interface Props {
 type Phase = 'lobby' | 'countdown' | 'battle' | 'done';
 
 export default function Battle({ socket, nickname, userId, onBack, onFinish }: Props) {
-  const isHost = new URLSearchParams(window.location.search).get('host') === '1';
+  const isHost = isHostUrl();
 
   const [phase, setPhase] = useState<Phase>('lobby');
   const [lobbyPlayers, setLobbyPlayers] = useState<PlayerProgress[]>([]);
@@ -38,8 +39,10 @@ export default function Battle({ socket, nickname, userId, onBack, onFinish }: P
   const totalTypedCharsRef = useRef(0);
   const currentProblemCharsRef = useRef(0);
 
+  const doJoin = () =>
+    socket.emit('join_battle', { nickname, userId, isHost, ...(isHost && { hostPin: getHostPin() }) });
+
   useEffect(() => {
-    const doJoin = () => socket.emit('join_battle', { nickname, userId, isHost });
     doJoin();
     socket.io.on('reconnect', doJoin);
 
@@ -113,19 +116,19 @@ export default function Battle({ socket, nickname, userId, onBack, onFinish }: P
   }, [phase]);
 
   const lastProgressRef = useRef<number>(0);
-  const handleProgress = (progress: number, wpm: number, typedChars: number) => {
+  const handleProgress = (progress: number, _wpm: number, typedChars: number, mistakes: number) => {
     const now = Date.now();
     if (now - lastProgressRef.current < 200) return;
     lastProgressRef.current = now;
-    socket.emit('typing_progress', { progress, wpm, typedChars });
+    socket.emit('typing_progress', { progress, typedChars, mistakes });
   };
 
-  const handleComplete = (wpm: number, accuracy: number, durationMs?: number, _mistakes?: number, typedChars?: number) => {
+  const handleComplete = (_wpm: number, _accuracy: number, durationMs?: number, mistakes?: number, typedChars?: number) => {
     if (myFinished) return;
     setMyFinished(true); // 次の問題が届くまで一時的に無効化
     totalTypedCharsRef.current += typedChars ?? 0;
     currentProblemCharsRef.current = 0;
-    socket.emit('typing_complete', { wpm, accuracy, typedChars: typedChars ?? 0, durationMs: durationMs ?? 0 });
+    socket.emit('typing_complete', { typedChars: typedChars ?? 0, mistakes: mistakes ?? 0, durationMs: durationMs ?? 0 });
   };
 
   const handleStartBattle = () => {
@@ -174,7 +177,7 @@ export default function Battle({ socket, nickname, userId, onBack, onFinish }: P
             <div className="bg-red-100 dark:bg-red-900/50 border border-red-400 dark:border-red-500 rounded-xl px-4 py-3 text-red-600 dark:text-red-300 text-sm">
               ⚠️ {battleError}
               <button
-                onClick={() => { setBattleError(null); socket.emit('join_battle', { nickname, userId, isHost }); }}
+                onClick={() => { setBattleError(null); doJoin(); }}
                 className="ml-3 underline hover:no-underline"
               >
                 再試行
