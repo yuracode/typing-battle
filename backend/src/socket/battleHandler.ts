@@ -4,6 +4,7 @@ import { pool } from '../db/client';
 import { isHostPin } from '../hostAuth';
 import { calcAccuracy, calcWpm, isCount, isPlausibleSpeed, maxTypedChars } from '../scoring';
 import { saveBattle } from '../ranking';
+import { balanceTeams, TEAM_COUNTS } from '../teams';
 import { safeOn } from './safeOn';
 
 interface Player {
@@ -21,6 +22,7 @@ interface Player {
   currentMistakes: number;
   topicStartedAt: number;  // 現在のお題を始めた時刻（サーバー計測）
   finishedAt: number | null;
+  team: number | null;     // チーム戦でのチーム番号（0 始まり）
 }
 
 interface BattleSession {
@@ -30,6 +32,7 @@ interface BattleSession {
   players: Record<string, Player>;
   startTime: number | null;
   timeLimit: number;
+  teamCount: number;       // 0 は個人戦
 }
 
 const SESSION_KEY = 'battle:session';
@@ -84,6 +87,11 @@ function shuffle<T>(arr: T[]): T[] {
   return a;
 }
 
+/** 待機中の画面に表示する内容 */
+function lobbyState(session: BattleSession) {
+  return { players: Object.values(session.players), teamCount: session.teamCount };
+}
+
 async function getSession(): Promise<BattleSession | null> {
   const raw = await redis.get(SESSION_KEY);
   return raw ? JSON.parse(raw) : null;
@@ -106,6 +114,8 @@ export function registerBattleHandlers(io: Server, socket: Socket) {
       const roomSize = (await io.in('battle_room').fetchSockets()).length;
 
       if (!session || session.status === 'finished' || roomSize === 0) {
+        // 待機中に学生が全員抜けただけなら、先生が選んだチーム数を引き継ぐ
+        const teamCount = session && roomSize > 0 && !session.startTime ? session.teamCount : 0;
         session = {
           sessionId: crypto.randomUUID(),
           status: 'waiting',
@@ -113,6 +123,7 @@ export function registerBattleHandlers(io: Server, socket: Socket) {
           players: {},
           startTime: null,
           timeLimit: TIME_LIMIT,
+          teamCount,
         };
       }
 
@@ -168,29 +179,49 @@ export function registerBattleHandlers(io: Server, socket: Socket) {
         session.players[socket.id] = {
           userId, nickname, progress: 0, wpm: 0, accuracy: 0,
           finished: false, topicIndex: 0, completedCount: 0, typedChars: 0, currentTypedChars: 0,
-          mistakes: 0, currentMistakes: 0, topicStartedAt: 0, finishedAt: null,
+          mistakes: 0, currentMistakes: 0, topicStartedAt: 0, finishedAt: null, team: null,
         };
+        balanceTeams(Object.values(session.players), session.teamCount);
       }
 
       await saveSession(session);
       await socket.join('battle_room');
 
-      const playerList = Object.values(session.players);
-      socket.emit('players_update', { players: playerList });
+      socket.emit('players_update', lobbyState(session));
       if (!isHost) {
-        socket.to('battle_room').emit('players_update', { players: playerList });
+        socket.to('battle_room').emit('players_update', lobbyState(session));
       }
       socket.emit('battle_joined', { sessionId: session.sessionId });
     });
   });
 
+  // チーム数の変更・組み直し（0 で個人戦に戻す）
+  safeOn(socket, 'set_teams', async ({ teamCount }: { teamCount: number }) => {
+    if (!socket.data.isHost || !TEAM_COUNTS.includes(teamCount)) return;
+    await withSessionLock(async () => {
+      const session = await getSession();
+      if (!session || session.status !== 'waiting') return;
+      session.teamCount = teamCount;
+      const players = shuffle(Object.values(session.players));
+      for (const p of players) p.team = null;
+      balanceTeams(players, teamCount);
+      await saveSession(session);
+      io.to('battle_room').emit('players_update', lobbyState(session));
+    });
+  });
+
   // 対戦開始
-  safeOn(socket, 'start_battle', async ({ topicFilter, timeLimit: requestedTimeLimit }: { topicFilter?: { type?: string; language?: string }; timeLimit?: number }) => {
+  safeOn(socket, 'start_battle', async ({ topicFilter, timeLimit: requestedTimeLimit }: { topicFilter?: { type?: string; language?: string; category?: string }; timeLimit?: number }) => {
     if (!socket.data.isHost) return;
     // カウントダウン前のセットアップのみロック内で行う
     const sessionSnapshot = await withSessionLock(async () => {
       const session = await getSession();
       if (!session || session.status !== 'waiting') return null;
+
+      if (Object.keys(session.players).length < session.teamCount) {
+        socket.emit('battle_error', { message: `${session.teamCount}チームに分けるには、参加者が${session.teamCount}人以上必要です` });
+        return null;
+      }
 
       // 有効な時間制限（60/180/300/600 秒）のみ受け付ける
       const VALID_LIMITS = [60, 180, 300, 600];
@@ -201,6 +232,7 @@ export function registerBattleHandlers(io: Server, socket: Socket) {
       const params: string[] = [];
       if (topicFilter?.type)     { conditions.push(`type = $${params.length + 1}`);     params.push(topicFilter.type); }
       if (topicFilter?.language) { conditions.push(`language = $${params.length + 1}`); params.push(topicFilter.language); }
+      if (topicFilter?.category) { conditions.push(`category = $${params.length + 1}`); params.push(topicFilter.category); }
       const result = await pool.query(`SELECT * FROM topics WHERE ${conditions.join(' AND ')}`, params);
 
       if (result.rows.length === 0) {
@@ -235,6 +267,7 @@ export function registerBattleHandlers(io: Server, socket: Socket) {
         topic: session.topics[0],
         totalTopics: session.topics.length,
         timeLimit: session.timeLimit,
+        players: Object.values(session.players),
       });
 
       // 制限時間で強制終了
@@ -369,9 +402,10 @@ export function registerBattleHandlers(io: Server, socket: Socket) {
       if (Object.keys(session.players).length === 0) {
         session.status = 'finished';
       }
+      if (session.status === 'waiting') balanceTeams(Object.values(session.players), session.teamCount);
       await saveSession(session);
       if (wasPlayer) {
-        socket.to('battle_room').emit('players_update', { players: Object.values(session.players) });
+        socket.to('battle_room').emit('players_update', lobbyState(session));
       }
     });
   });
@@ -417,7 +451,7 @@ async function endBattle(io: Server, session: BattleSession) {
         ? (p.finishedAt ?? now) - session.startTime
         : 0;
       const kpm = elapsedMs > 0 ? Math.round(totalChars * 60000 / elapsedMs) : 0;
-      return { ...p, typedChars: totalChars, kpm };
+      return { ...p, typedChars: totalChars, currentTypedChars: 0, kpm };
     })
     .sort((a, b) => {
       if (b.typedChars !== a.typedChars) return b.typedChars - a.typedChars;

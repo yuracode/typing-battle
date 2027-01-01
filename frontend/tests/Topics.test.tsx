@@ -30,6 +30,7 @@ test('ふりがなを自動入力してお題を追加できる。断られた�
 
   const content = screen.getByLabelText(/本文/) as HTMLTextAreaElement;
   fireEvent.change(content, { target: { value: '漢字' } });
+  fireEvent.change(screen.getByLabelText('分類'), { target: { value: 'test' } });
   fireEvent.click(screen.getByText('ふりがなを自動入力'));
   await screen.findByDisplayValue('かんじ');
 
@@ -40,7 +41,15 @@ test('ふりがなを自動入力してお題を追加できる。断られた�
   reject = false;
   fireEvent.click(screen.getByText('追加する'));
   await screen.findByText('お題を追加しました');
-  expect(calls).toContainEqual(['POST', '/api/topics', { type: 'japanese', content: '漢字', furigana: 'かんじ' }]);
+  expect(calls).toContainEqual(['POST', '/api/topics', { type: 'japanese', category: 'test', content: '漢字', furigana: 'かんじ' }]);
+  expect(screen.getByText('日本語・テスト')).toBeTruthy();
+
+  // 日本語を選ぶと分類でも絞り込める
+  fireEvent.click(screen.getByText('🇯🇵 日本語'));
+  expect(screen.getByText('1件中 1件を出題中')).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: '仕様書' }));
+  expect(screen.getByText('0件中 0件を出題中')).toBeTruthy();
+  fireEvent.click(screen.getByText('すべて'));
   expect(content.value).toBe('');
   expect(screen.getByText('編集')).toBeTruthy();
 });

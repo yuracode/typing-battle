@@ -10,6 +10,7 @@ CREATE TABLE IF NOT EXISTS topics (
   id SERIAL PRIMARY KEY,
   type VARCHAR(10) NOT NULL CHECK (type IN ('japanese', 'code')),
   language VARCHAR(20),  -- java / javascript / python / null(japanese)
+  category VARCHAR(20),  -- 日本語の分類: it / programming / test / spec / null(未分類・コード)
   content TEXT NOT NULL,
   furigana TEXT,         -- カタカナ表記
   romaji TEXT,           -- ローマ字表記

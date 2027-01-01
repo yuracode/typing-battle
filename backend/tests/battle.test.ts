@@ -21,6 +21,7 @@ vi.mock('../src/db/client', () => ({
 }));
 
 import { registerBattleHandlers } from '../src/socket/battleHandler';
+import { balanceTeams } from '../src/teams';
 import { registerPracticeHandlers } from '../src/socket/practiceHandler';
 
 const TOPICS = [1, 2, 3].map((id) => ({ id, type: 'code', language: 'java', content: `topic${id}` }));
@@ -83,7 +84,7 @@ async function start(host: Socket, timeLimit: number) {
 }
 
 test.each([
-  'join_battle', 'typing_progress', 'typing_complete', 'skip_topic', 'practice:start', 'practice:complete', 'key_stats',
+  'join_battle', 'typing_progress', 'typing_complete', 'skip_topic', 'set_teams', 'practice:start', 'practice:complete', 'key_stats',
 ])('%s に不正なデータが来てもサーバーは動き続ける', async (event) => {
   const bad = await client();
   bad.emit(event); // 引数なし
@@ -292,4 +293,105 @@ test('スキップ: 10秒後から使え、打った分は残るが完了数に�
   expect((await end).rankings[0]).toMatchObject({ typedChars: 6, accuracy: 86, completedCount: 0, finished: true });
   const scoreInserts = mocks.dbQuery.mock.calls.filter(([sql]) => sql.includes('INSERT INTO scores'));
   expect(scoreInserts).toHaveLength(0);
+});
+
+test('チーム分け: 人数の差は常に1人以内で、不要な移動をしない', () => {
+  for (const count of [2, 3, 4]) {
+    const players: { team?: number | null }[] = [];
+    const sizes = () => Array.from({ length: count }, (_, t) => players.filter((p) => p.team === t).length);
+    for (let i = 0; i < 30; i++) {
+      const before = players.map((p) => p.team);
+      players.push({});
+      balanceTeams(players, count);
+      expect(players.slice(0, -1).map((p) => p.team)).toEqual(before); // 参加では誰も動かない
+      expect(Math.max(...sizes()) - Math.min(...sizes())).toBeLessThanOrEqual(1);
+    }
+    while (players.length) {
+      players.splice(Math.floor(players.length / 2), 1);
+      balanceTeams(players, count);
+      expect(Math.max(...sizes()) - Math.min(...sizes())).toBeLessThanOrEqual(1);
+      expect(players.every((p) => p.team! < count)).toBe(true);
+    }
+  }
+});
+
+test('チーム戦: 先生だけが設定でき、結果にチームと合計打鍵数が入る', async () => {
+  const host = await join('host', true);
+  const a = await join('a');
+  a.emit('set_teams', { teamCount: 2 }); // 学生の操作は無視する
+
+  // 2チームに1人では始められない
+  let update = next(host, 'players_update');
+  host.emit('set_teams', { teamCount: 2 });
+  await update;
+  const error = next(host, 'battle_error');
+  host.emit('start_battle', { timeLimit: 60 });
+  expect((await error).message).toContain('2人以上');
+
+  // 後から来た人は少ないほうのチームに入る
+  update = next(host, 'players_update');
+  const b = await join('b');
+  const lobby = await update;
+  expect(lobby.teamCount).toBe(2);
+  expect(lobby.players.map((p: any) => p.team).sort()).toEqual([0, 1]);
+
+  const started: any = await start(host, 60);
+  expect(started.players.map((p: any) => p.team)).toEqual(lobby.players.map((p: any) => p.team));
+  await vi.advanceTimersByTimeAsync(10_000);
+
+  // 対戦中に入り直してもチームは変わらない
+  b.disconnect();
+  const progress = next(host, 'progress_update');
+  const b2 = await client();
+  const back = next(b2, 'progress_update');
+  b2.emit('join_battle', { nickname: 'b', userId: 'id-b' });
+  const teamOf = (players: any[], n: string) => players.find((p) => p.nickname === n).team;
+  expect(teamOf((await back).players, 'b')).toBe(teamOf(lobby.players, 'b'));
+  await progress;
+
+  const typed = next(a, 'progress_update');
+  a.emit('typing_progress', { progress: 50, typedChars: 3, mistakes: 0 });
+  await typed;
+  const end = next(host, 'battle_end');
+  host.emit('force_end_battle');
+  // 途中の打鍵は typedChars に含まれるので、二重に足されないよう 0 になっている
+  expect((await end).rankings[0]).toMatchObject({
+    nickname: 'a', team: teamOf(lobby.players, 'a'), typedChars: 3, currentTypedChars: 0,
+  });
+});
+
+test('チーム戦: 学生が全員抜けても先生が選んだチーム数は残り、次の対戦では個人戦に戻る', async () => {
+  const host = await join('host', true);
+  const a = await join('a');
+  let update = next(host, 'players_update');
+  host.emit('set_teams', { teamCount: 3 });
+  await update;
+  update = next(host, 'players_update');
+  a.disconnect();
+  await update;
+  update = next(host, 'players_update');
+  await join('b');
+  expect(await update).toMatchObject({ teamCount: 3, players: [{ team: 0 }] });
+  await join('c');
+  await join('d');
+  await start(host, 60);
+  const end = next(host, 'battle_end');
+  host.emit('force_end_battle');
+  await end;
+  const e = await client();
+  const fresh = next(e, 'players_update');
+  e.emit('join_battle', { nickname: 'e', userId: 'id-e' });
+  expect(await fresh).toMatchObject({ teamCount: 0, players: [{ team: null }] });
+});
+
+test('対戦のお題を日本語の分類で絞り込める', async () => {
+  const host = await join('host', true);
+  await join('a');
+  const counted = next(host, 'battle_countdown');
+  host.emit('start_battle', { timeLimit: 60, topicFilter: { type: 'japanese', category: 'test' } });
+  await counted;
+  const [sql, params] = mocks.dbQuery.mock.calls.find(([q]) => q.startsWith('SELECT * FROM topics'))!;
+  expect(sql).toContain('type = $1 AND category = $2');
+  expect(params).toEqual(['japanese', 'test']);
+  await vi.advanceTimersByTimeAsync(3000);
 });

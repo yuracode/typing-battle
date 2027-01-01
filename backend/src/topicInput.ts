@@ -5,11 +5,16 @@ import kuromoji from 'kuromoji';
 // 打てない文字が混ざると学生がその問題で止まってしまうため、保存前に必ず確認する。
 
 export const CODE_LANGUAGES = ['java', 'javascript', 'python', 'html', 'css', 'typescript', 'sql'];
+/** 日本語のお題の分類（表示名は CSV に使う。frontend/src/components/TopicFilter.tsx と合わせる） */
+export const CATEGORIES: Record<string, string> = {
+  it: 'IT・パソコン', programming: 'プログラミング', test: 'テスト', spec: '仕様書',
+};
 export const MAX_CONTENT = 1000;
 
 export interface TopicInput {
   type: 'japanese' | 'code';
   language: string | null;
+  category: string | null;
   content: string;
   furigana: string | null;
 }
@@ -25,7 +30,7 @@ const toHiragana = (s: string) =>
 
 /** 入力を検証して保存できる形に整える。問題があれば理由を返す */
 export function parseTopic(body: any): TopicInput | { error: string } {
-  const { type, language, content, furigana } = body ?? {};
+  const { type, language, category, content, furigana } = body ?? {};
   if (type !== 'japanese' && type !== 'code') return { error: '種別を選んでください' };
   if (typeof content !== 'string' || !content.trim()) return { error: '本文を入力してください' };
   if (content.length > MAX_CONTENT) return { error: `本文は${MAX_CONTENT}文字以内にしてください` };
@@ -35,6 +40,7 @@ export function parseTopic(body: any): TopicInput | { error: string } {
     return {
       type,
       language,
+      category: null,
       furigana: null,
       // Tab キーは半角スペース4つとして判定する。行末の空白は見えないので取り除く
       content: content
@@ -45,12 +51,13 @@ export function parseTopic(body: any): TopicInput | { error: string } {
     };
   }
 
+  if (category && !Object.keys(CATEGORIES).includes(category)) return { error: '分類を選び直してください' };
   if (typeof furigana !== 'string' || !furigana.trim()) return { error: 'ふりがなを入力してください' };
   const kana = normalizeKana(furigana.replace(/\r\n?/g, '\n'));
   if (kana.length > MAX_CONTENT * 2) return { error: 'ふりがなが長すぎます' };
   const bad = [...new Set([...kana].filter((ch) => !isTypable(ch)))];
   if (bad.length > 0) return { error: `ふりがなに打てない文字があります：${bad.slice(0, 10).join(' ')}` };
-  return { type, language: null, content: content.replace(/\s*\n\s*/g, '').trim(), furigana: kana };
+  return { type, language: null, category: category || null, content: content.replace(/\s*\n\s*/g, '').trim(), furigana: kana };
 }
 
 type Tokenizer = kuromoji.Tokenizer<kuromoji.IpadicFeatures>;

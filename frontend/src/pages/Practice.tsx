@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Socket } from 'socket.io-client';
 import { Problem, ScoreRecord } from '../types';
 import TypingInput from '../components/TypingInput';
-import TopicFilterBar, { TopicFilterValue, filterToParams } from '../components/TopicFilter';
+import TopicFilterBar, { TopicFilterValue, filterToParams, themeColor, themeLabel, topicLabel } from '../components/TopicFilter';
 import { useKeyStats } from '../hooks/useKeyStats';
 import { toHiragana } from '../utils/romajiEngine';
 
@@ -400,26 +400,10 @@ export default function Practice({ socket, nickname, userId, onBack, onViewStats
             onClick={() => !filterOpen && setFilterOpen(true)}
             disabled={phase === 'typing'}
             className={`text-xs font-bold px-3 py-1.5 rounded-lg transition-colors text-white disabled:opacity-50 disabled:cursor-not-allowed ${
-              topicFilter === 'all'       ? 'bg-slate-500' :
-              topicFilter === 'japanese' ? 'bg-purple-600' :
-              topicFilter === 'java'     ? 'bg-amber-600'  :
-              topicFilter === 'javascript' ? 'bg-yellow-500 text-black' :
-              topicFilter === 'python'   ? 'bg-sky-600'    :
-              topicFilter === 'html'     ? 'bg-orange-600' :
-              topicFilter === 'css'      ? 'bg-blue-600'   :
-              topicFilter === 'typescript' ? 'bg-indigo-600' :
-              topicFilter === 'sql'      ? 'bg-teal-600'   :
-                                           'bg-blue-600'
+              themeColor(topicFilter)
             }`}
           >
-            {topicFilter === 'all' ? 'すべて' :
-             topicFilter === 'japanese' ? '🇯🇵 日本語' :
-             topicFilter === 'java' ? 'Java' :
-             topicFilter === 'javascript' ? 'JavaScript' :
-             topicFilter === 'python' ? 'Python' :
-             topicFilter === 'html' ? 'HTML' :
-             topicFilter === 'css' ? 'CSS' :
-             topicFilter === 'typescript' ? 'TypeScript' : 'SQL'}
+            {themeLabel(topicFilter)}
             {!filterOpen && phase !== 'typing' && <span className="ml-1 opacity-60">▾</span>}
           </button>
           {filterOpen && (
@@ -434,7 +418,8 @@ export default function Practice({ socket, nickname, userId, onBack, onViewStats
         {filterOpen && (
           <TopicFilterBar
             value={topicFilter}
-            onChange={(v) => { setTopicFilter(v); setFilterOpen(false); }}
+            withCategories
+            onChange={(v) => { setTopicFilter(v); setFilterOpen(v === 'japanese'); /* 続けて分類を選べるように */ }}
           />
         )}
         {/* 時間制限選択 */}
@@ -471,7 +456,7 @@ export default function Practice({ socket, nickname, userId, onBack, onViewStats
                     ? 'bg-purple-800 text-purple-200'
                     : 'bg-amber-800 text-amber-200'
                 }`}>
-                  {problem.type === 'japanese' ? '日本語' : problem.language?.toUpperCase()}
+                  {topicLabel(problem)}
                 </span>
                 <span className="text-slate-500 dark:text-slate-400 text-xs">難易度 {'⭐'.repeat(problem.difficulty)}</span>
               </div>

@@ -38,3 +38,27 @@ test('10秒たつとスキップでき、同じ内容のお題が続いても最
   type('abc');
   expect(socket.emit).toHaveBeenLastCalledWith('typing_complete', expect.objectContaining({ typedChars: 3, mistakes: 0 }));
 });
+
+test('続けて打った最後の1打も送り、お題を終えた後に途中経過を送らない', () => {
+  vi.useFakeTimers();
+  const on: Record<string, (p?: any) => void> = {};
+  const socket = {
+    on: (e: string, f: any) => { on[e] = f; }, off: vi.fn(), emit: vi.fn(), io: { on: vi.fn(), off: vi.fn() },
+  };
+  render(<Battle socket={socket as any} nickname="a" userId="u" onBack={() => {}} onFinish={() => {}} />);
+  act(() => on.battle_start({ topic, totalTopics: 2, timeLimit: 60 }));
+  const type = (key: string) => fireEvent.keyDown(screen.getByLabelText('タイピング入力'), { key });
+  const progress = () => socket.emit.mock.calls.filter(([e]) => e === 'typing_progress').map(([, p]) => p.typedChars);
+
+  type('a');
+  type('b'); // 直後なのですぐには送らない
+  expect(progress()).toEqual([1]);
+  act(() => { vi.advanceTimersByTime(200); });
+  expect(progress()).toEqual([1, 2]);
+
+  type('c');
+  const sent = progress().length;
+  expect(socket.emit.mock.calls.some(([e]) => e === 'typing_complete')).toBe(true);
+  act(() => { vi.advanceTimersByTime(1000); });
+  expect(progress()).toHaveLength(sent);
+});

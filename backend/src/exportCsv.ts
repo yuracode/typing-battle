@@ -1,4 +1,5 @@
 import { pool } from './db/client';
+import { CATEGORIES } from './topicInput';
 import { MIN_CHARS_FOR_KPM, parsePeriod, since, TZ } from './ranking';
 
 /** 1マス分。ニックネームは学生が自由に付けられるので、Excel に数式として実行されないようにする */
@@ -52,12 +53,14 @@ export async function exportSummary(period: unknown): Promise<string> {
 
 const DETAIL_HEADERS = ['日時', 'ニックネーム', 'モード', 'テーマ', 'お題', '打鍵数', '正確率(%)', '打鍵/分', '時間(秒)'];
 
+const CATEGORY_LABELS = Object.entries(CATEGORIES).map(([key, label]) => `WHEN '${key}' THEN '${label}'`).join(' ');
+
 /** お題1問ごとの記録（新しい順） */
 export async function exportDetail(period: unknown): Promise<string> {
   const { rows } = await pool.query(
     `SELECT ${jst('s.created_at')} AS "日時", u.nickname AS "ニックネーム",
             CASE s.mode WHEN 'practice' THEN '練習' ELSE '対戦' END AS "モード",
-            COALESCE(t.language, '日本語') AS "テーマ",
+            COALESCE(t.language, '日本語' || COALESCE('（' || CASE t.category ${CATEGORY_LABELS} END || '）', '')) AS "テーマ",
             LEFT(REGEXP_REPLACE(t.content, '\\s+', ' ', 'g'), 40) AS "お題",
             s.typed_chars AS "打鍵数", s.accuracy::float8 AS "正確率(%)",
             ROUND(s.typed_chars * 60000.0 / NULLIF(s.duration_ms, 0))::int AS "打鍵/分",

@@ -1,91 +1,108 @@
 import { pool } from './client';
+import { ensureTopicColumns } from '../routes/topics';
+import { testSpecTopics } from './testSpecTopics';
 
 const japaneseTopics = [
   {
+    category: 'programming',
     content: 'プログラミングは問題解決の手段です。コードを書く前に、まず何を作りたいかを明確にしましょう。',
     furigana: 'プログラミングはもんだいかいけつのしゅだんです。コードをかくまえに、まずなにをつくりたいかをめいかくにしましょう。',
     romaji: 'puroguramingu wa mondaikaiketsu no shudan desu. koodo wo kaku mae ni, mazu nani wo tsukuritai ka wo meikaku ni shimashou.',
     difficulty: 2
   },
   {
+    category: 'it',
     content: 'データベースとはデータを整理して保存するシステムです。SQLを使うことでデータの検索や更新が効率よく行えます。',
     furigana: 'データベースとはデータをせいりしてほぞんするシステムです。SQLをつかうことでデータのけんさくやこうしんがこうりつよくおこなえます。',
     romaji: 'deetabeesu to wa deeta wo seiri shite hozon suru shisutemu desu. SQL wo tsukau koto de deeta no kensaku ya koushin ga kouritsuyoku okonae masu.',
     difficulty: 3
   },
   {
+    category: 'it',
     content: 'ネットワークの基礎を理解することは、セキュリティを考える上で非常に重要です。IPアドレスとポート番号の関係を覚えましょう。',
     furigana: 'ネットワークのきそをりかいすることは、セキュリティをかんがえるうえでひじょうにじゅうようです。IPアドレスとポートばんごうのかんけいをおぼえましょう。',
     romaji: 'nettowaaaku no kiso wo rikai suru koto wa, sekyuriti wo kangaeru ue de hijou ni juuyou desu. IP adoresu to pooto bangou no kankei wo obe mashou.',
     difficulty: 3
   },
   {
+    category: 'programming',
     content: 'オブジェクト指向プログラミングでは、クラスとインスタンスの概念が基本です。継承やポリモーフィズムを活用しましょう。',
     furigana: 'オブジェクトしこうプログラミングでは、クラスとインスタンスのがいねんがきほんです。けいしょうやポリモーフィズムをかつようしましょう。',
     romaji: 'obujekuto shikou puroguramingu de wa, kurasu to insutansu no gainen ga kihon desu. keishou ya porimoofizumu wo katsuyou shimashou.',
     difficulty: 4
   },
   {
+    category: 'programming',
     content: 'バージョン管理システムのGitを使うと、チームでの開発がスムーズになります。コミットメッセージは分かりやすく書く習慣をつけましょう。',
     furigana: 'バージョンかんりシステムのGitをつかうと、チームでのかいはつがスムーズになります。コミットメッセージはわかりやすくかくしゅうかんをつけましょう。',
     romaji: 'baashon kanri shisutemu no Git wo tsukau to, chiimu de no kaihatsu ga sumuuzu ni nari masu. komitto messeji wa wakariyasuku kaku shuukan wo tsuke mashou.',
     difficulty: 3
   },
   {
+    category: 'programming',
     content: 'アルゴリズムとは問題を解くための手順のことです。効率のよいアルゴリズムを選ぶことで、プログラムの速度が大きく変わります。',
     furigana: 'アルゴリズムとはもんだいをとくためのてじゅんのことです。こうりつのよいアルゴリズムをえらぶことで、プログラムのそくどがおおきくかわります。',
     romaji: 'arugorizumu to wa mondai wo toku tame no tejun no koto desu. kouritu no yoi arugorizumu wo erabu koto de, purogurammu no sokudo ga ooki ku kawari masu.',
     difficulty: 3
   },
   {
+    category: 'programming',
     content: '変数とはデータを一時的に記憶しておく箱のようなものです。わかりやすい名前をつけることで、コードが読みやすくなります。',
     furigana: 'へんすうとはデータをいちじてきにきおくしておくはこのようなものです。わかりやすいなまえをつけることで、コードがよみやすくなります。',
     romaji: 'hensuu to wa deeta wo ichijiteki ni kioku shite oku hako no you na mono desu. wakariyasui namae wo tsukeru koto de, koodo ga yomiyasuku nari masu.',
     difficulty: 2
   },
   {
+    category: 'programming',
     content: '関数を使うと、同じ処理を何度も書かずに済みます。一つの関数は一つの役割だけを持つように設計するのが良い習慣です。',
     furigana: 'かんすうをつかうと、おなじしょりをなんどもかかずにすみます。ひとつのかんすうはひとつのやくわりだけをもつようにせっけいするのがよいしゅうかんです。',
     romaji: 'kansuu wo tsukau to, onaji shori wo nando mo kakazu ni sumi masu. hitotsu no kansuu wa hitotsu no yakuwari dake wo motsu you ni sekkei suru no ga yoi shuukan desu.',
     difficulty: 3
   },
   {
+    category: 'programming',
     content: 'ループ処理を使うと、繰り返しの作業を自動化できます。無限ループにならないよう、終了条件を必ず設定しましょう。',
     furigana: 'ループしょりをつかうと、くりかえしのさぎょうをじどうかできます。むげんループにならないよう、しゅうりょうじょうけんをかならずせっていしましょう。',
     romaji: 'ruupu shori wo tsukau to, kurikaeshi no sagyou wo jidouka deki masu. mugen ruupu ni naranai you, shuuryou jouken wo kanarazu settei shimashou.',
     difficulty: 2
   },
   {
+    category: 'programming',
     content: 'エラーが出ても落ち着いて原因を調べましょう。エラーメッセージにはヒントが含まれています。一行ずつ確認することが大切です。',
     furigana: 'エラーがでてもおちついてげんいんをしらべましょう。エラーメッセージにはヒントがふくまれています。いちぎょうずつかくにんすることがたいせつです。',
     romaji: 'eraa ga dete mo ochitsuite genin wo shirabe mashou. eraa messeji ni wa hinto ga fukuma rete i masu. ichigyo zutsu kakunin suru koto ga taisetu desu.',
     difficulty: 2
   },
   {
+    category: 'it',
     content: 'クラウドコンピューティングとは、インターネット経由でサーバーやストレージを利用する仕組みです。近年、多くの企業が採用しています。',
     furigana: 'クラウドコンピューティングとは、インターネットけいゆでサーバーやストレージをりようするしくみです。きんねん、おおくのきぎょうがさいようしています。',
     romaji: 'kuraudo konpyuutingu to wa, intaanetto keiyu de saabaa ya sutoreejii wo riyou suru shikumi desu. kinnen, ooku no kigyou ga saiyou shite i masu.',
     difficulty: 3
   },
   {
+    category: 'test',
     content: 'テストを書く習慣は、バグを早期に発見するために非常に効果的です。コードを書いたら必ずテストも一緒に作成しましょう。',
     furigana: 'テストをかくしゅうかんは、バグをそうきにはっけんするためにひじょうにこうかてきです。コードをかいたらかならずテストもいっしょにさくせいしましょう。',
     romaji: 'tesuto wo kaku shuukan wa, bagu wo souki ni hakken suru tame ni hijou ni koukateki desu. koodo wo kaita ra kanarazu tesuto mo issho ni sakusei shimashou.',
     difficulty: 3
   },
   {
+    category: 'it',
     content: '人工知能とは、コンピュータが人間のように考えたり学習したりする技術です。機械学習やディープラーニングがその代表例です。',
     furigana: 'じんこうちのうとは、コンピュータがにんげんのようにかんがえたりがくしゅうしたりするぎじゅつです。きかいがくしゅうやディープラーニングがそのだいひょうれいです。',
     romaji: 'jinkou chinou to wa, konpyuuta ga ningen no you ni kangae tari gakushuu shitari suru gijutsu desu. kikai gakushuu ya diipu raaningu ga sono daihyourei desu.',
     difficulty: 4
   },
   {
+    category: 'it',
     content: 'セキュリティの基本は、パスワードを使い回さないことです。長く複雑なパスワードを設定し、二段階認証を有効にしましょう。',
     furigana: 'セキュリティのきほんは、パスワードをつかいまわさないことです。ながくふくざつなパスワードをせっていし、にだんかいにんしょうをゆうこうにしましょう。',
     romaji: 'sekyuriti no kihon wa, pasuwaado wo tsukaimawasa nai koto desu. nagaku fukuzatsu na pasuwaado wo settei shi, nidankai ninshou wo yuukou ni shimashou.',
     difficulty: 3
   },
   {
+    category: 'it',
     content: 'Webアプリケーションはフロントエンドとバックエンドに分かれています。フロントエンドはユーザーが見る部分、バックエンドはサーバー側の処理を担います。',
     furigana: 'Webアプリケーションはフロントエンドとバックエンドにわかれています。フロントエンドはユーザーがみるぶぶん、バックエンドはサーバーがわのしょりをにないます。',
     romaji: 'webu apurikeeshon wa furonto endo to bakku endo ni wakare te i masu. furonto endo wa yuuzaa ga miru bubun, bakku endo wa saabaa gawa no shori wo ninai masu.',
@@ -93,36 +110,42 @@ const japaneseTopics = [
   },
   // ── 追加：難易度1（初心者向け・短文）──
   {
+    category: 'it',
     content: 'パソコンの電源を入れてください。',
     furigana: 'パソコンのでんげんをいれてください。',
     romaji: 'pasokon no dengen wo irete kudasai.',
     difficulty: 1
   },
   {
+    category: 'it',
     content: 'タイピングは毎日の練習が大切です。',
     furigana: 'タイピングはまいにちのれんしゅうがたいせつです。',
     romaji: 'taipingu wa mainichi no renshuu ga taisetsu desu.',
     difficulty: 1
   },
   {
+    category: 'it',
     content: 'マウスとキーボードを使います。',
     furigana: 'マウスとキーボードをつかいます。',
     romaji: 'mausu to kiiboodo wo tsukai masu.',
     difficulty: 1
   },
   {
+    category: 'it',
     content: 'ファイルを保存してから閉じましょう。',
     furigana: 'ファイルをほぞんしてからとじましょう。',
     romaji: 'fairu wo hozon shite kara toji mashou.',
     difficulty: 1
   },
   {
+    category: 'it',
     content: 'インターネットで情報を調べることができます。',
     furigana: 'インターネットでじょうほうをしらべることができます。',
     romaji: 'intaanetto de jouhou wo shiraberu koto ga deki masu.',
     difficulty: 1
   },
   {
+    category: 'it',
     content: 'メールを送る前に内容を確認しましょう。',
     furigana: 'メールをおくるまえにないようをかくにんしましょう。',
     romaji: 'meeru wo okuru mae ni naiyou wo kakunin shimashou.',
@@ -130,30 +153,35 @@ const japaneseTopics = [
   },
   // ── 追加：難易度2 ──
   {
+    category: 'programming',
     content: 'プログラムは上から順番に実行されます。条件分岐を使うと処理の流れを変えられます。',
     furigana: 'プログラムはうえからじゅんばんにじっこうされます。じょうけんぶんきをつかうとしょりのながれをかえられます。',
     romaji: 'puroguramu wa ue kara junban ni jikkou sare masu. jouken bunki wo tsukau to shori no nagare wo kae rare masu.',
     difficulty: 2
   },
   {
+    category: 'programming',
     content: '配列は複数のデータをまとめて管理できる便利な仕組みです。インデックスは0から始まります。',
     furigana: 'はいれつはふくすうのデータをまとめてかんりできるべんりなしくみです。インデックスは0からはじまります。',
     romaji: 'hairetsu wa fukusuu no deeta wo matomete kanri dekiru benri na shikumi desu. indekkusu wa 0 kara hajimari masu.',
     difficulty: 2
   },
   {
+    category: 'programming',
     content: 'コメントを書くことで、他の人がコードの意味を理解しやすくなります。',
     furigana: 'コメントをかくことで、ほかのひとがコードのいみをりかいしやすくなります。',
     romaji: 'komento wo kaku koto de, hoka no hito ga koodo no imi wo rikai shi yasuku nari masu.',
     difficulty: 2
   },
   {
+    category: 'programming',
     content: 'デバッグとは、プログラムのバグを見つけて修正する作業のことです。',
     furigana: 'デバッグとは、プログラムのバグをみつけてしゅうせいするさぎょうのことです。',
     romaji: 'debaggu to wa, puroguramu no bagu wo mitsukete shuusei suru sagyou no koto desu.',
     difficulty: 2
   },
   {
+    category: 'programming',
     content: 'ソースコードを書いたらコンパイルして実行ファイルを作ります。',
     furigana: 'ソースコードをかいたらコンパイルしてじっこうファイルをつくります。',
     romaji: 'soosu koodo wo kaita ra konpairu shite jikkou fairu wo tsukuri masu.',
@@ -161,24 +189,28 @@ const japaneseTopics = [
   },
   // ── 追加：難易度3 ──
   {
+    category: 'it',
     content: 'APIとはアプリケーション同士がデータをやり取りするためのインターフェースです。RESTやGraphQLが代表的な設計手法です。',
     furigana: 'APIとはアプリケーションどうしがデータをやりとりするためのインターフェースです。RESTやGraphQLがだいひょうてきなせっけいしゅほうです。',
     romaji: 'API to wa apurikeeshon doushi ga deeta wo yaritori suru tame no intaafeeesu desu. REST ya GraphQL ga daihyouteki na sekkei shuhou desu.',
     difficulty: 3
   },
   {
+    category: 'it',
     content: 'コンテナ技術を使うと開発環境と本番環境の差異をなくすことができます。Dockerはその代表的なツールです。',
     furigana: 'コンテナぎじゅつをつかうとかいはつかんきょうとほんばんかんきょうのさいをなくすことができます。Dockerはそのだいひょうてきなツールです。',
     romaji: 'kontena gijutsu wo tsukau to kaihatsu kankyou to honban kankyou no sai wo nakusu koto ga deki masu. Docker wa sono daihyouteki na tuuru desu.',
     difficulty: 3
   },
   {
+    category: 'it',
     content: 'ソフトウェア開発ではアジャイル手法がよく使われます。スプリントと呼ばれる短い期間で開発とレビューを繰り返します。',
     furigana: 'ソフトウェアかいはつではアジャイルしゅほうがよくつかわれます。スプリントとよばれるみじかいきかんでかいはつとレビューをくりかえします。',
     romaji: 'sofutouea kaihatsu de wa ajairu shuhou ga yoku tsukawa re masu. supurinto to yoba reru mijikai kikan de kaihatsu to rebyuu wo kurikaeshi masu.',
     difficulty: 3
   },
   {
+    category: 'programming',
     content: 'データ構造を選ぶときは、挿入・検索・削除の計算量を考慮することが重要です。',
     furigana: 'データこうぞうをえらぶときは、そうにゅう・けんさく・さくじょのけいさんりょうをこうりょすることがじゅうようです。',
     romaji: 'deeta kouzou wo erabu toki wa, sounyuu kensaku sakujo no keisanryou wo kouryo suru koto ga juuyou desu.',
@@ -186,18 +218,21 @@ const japaneseTopics = [
   },
   // ── 追加：難易度4 ──
   {
+    category: 'it',
     content: 'マイクロサービスアーキテクチャでは、各サービスが独立してデプロイ可能であり、サービス間はAPIを通じて通信します。',
     furigana: 'マイクロサービスアーキテクチャでは、かくサービスがどくりつしてデプロイかのうであり、サービスかんはAPIをつうじてつうしんします。',
     romaji: 'maikuro saabisu aakitekucha de wa, kaku saabisu ga dokuritsu shite depuroi kanou de ari, saabisu kan wa API wo tsuujite tsuushin shi masu.',
     difficulty: 4
   },
   {
+    category: 'it',
     content: 'リレーショナルデータベースでは正規化によりデータの冗長性を排除し、整合性を保つことができます。',
     furigana: 'リレーショナルデータベースではせいきかによりデータのじょうちょうせいをはいじょし、せいごうせいをたもつことができます。',
     romaji: 'rireeshonaru deetabeesu de wa seikika ni yori deeta no jouchousei wo haijo shi, seigousei wo tamotsu koto ga deki masu.',
     difficulty: 4
   },
   {
+    category: 'programming',
     content: 'デザインパターンは、ソフトウェア設計における典型的な問題に対する再利用可能な解決策のテンプレートです。',
     furigana: 'デザインパターンは、ソフトウェアせっけいにおけるてんけいてきなもんだいにたいするさいりようかのうなかいけつさくのテンプレートです。',
     romaji: 'dezain pataan wa, sofutouea sekkei ni okeru tenkeiteki na mondai ni taisuru sairiyou kanou na kaiketsusaku no tenpureeto desu.',
@@ -205,12 +240,14 @@ const japaneseTopics = [
   },
   // ── 追加：難易度5（上級者向け・長文）──
   {
+    category: 'it',
     content: '分散システムにおけるCAP定理では、一貫性・可用性・分断耐性の三つを同時に満たすことはできないとされています。システム設計では要件に応じたトレードオフが必要です。',
     furigana: 'ぶんさんシステムにおけるCAPていりでは、いっかんせい・かようせい・ぶんだんたいせいのみっつをどうじにみたすことはできないとされています。システムせっけいではようけんにおうじたトレードオフがひつようです。',
     romaji: 'bunsan shisutemu ni okeru CAP teiri de wa, ikkansei kayousei bundan taisei no mittsu wo douji ni mitasu koto wa dekinai to sarete i masu. shisutemu sekkei de wa youken ni oujita toreedoofu ga hitsuyou desu.',
     difficulty: 5
   },
   {
+    category: 'it',
     content: '機械学習モデルの訓練では、過学習を防ぐために正則化やドロップアウトなどの手法を適切に組み合わせることが求められます。交差検証でモデルの汎化性能を評価しましょう。',
     furigana: 'きかいがくしゅうモデルのくんれんでは、かがくしゅうをふせぐためにせいそくかやドロップアウトなどのしゅほうをてきせつにくみあわせることがもとめられます。こうさけんしょうでモデルのはんかせいのうをひょうかしましょう。',
     romaji: 'kikai gakushuu moderu no kunren de wa, kagakushuu wo fusegu tame ni seisokuka ya doroppuauto nado no shuhou wo tekisetsu ni kumiawaseru koto ga motome rare masu. kousa kenshou de moderu no hanka seinou wo hyouka shimashou.',
@@ -218,60 +255,70 @@ const japaneseTopics = [
   },
   // ── 追加：さらにバランス調整 ──
   {
+    category: 'it',
     content: 'プリンターで印刷する方法を教えてください。',
     furigana: 'プリンターでいんさつするほうほうをおしえてください。',
     romaji: 'purintaa de insatsu suru houhou wo oshiete kudasai.',
     difficulty: 1
   },
   {
+    category: 'it',
     content: 'ブラウザのアドレスバーにURLを入力してEnterキーを押します。',
     furigana: 'ブラウザのアドレスバーにURLをにゅうりょくしてEnterキーをおします。',
     romaji: 'burauza no adoresu baa ni URL wo nyuuryoku shite Enter kii wo oshi masu.',
     difficulty: 1
   },
   {
+    category: 'it',
     content: 'フォルダを作成してファイルを整理しましょう。デスクトップを綺麗に保つことが大事です。',
     furigana: 'フォルダをさくせいしてファイルをせいりしましょう。デスクトップをきれいにたもつことがだいじです。',
     romaji: 'foruda wo sakusei shite fairu wo seiri shimashou. desukutoppu wo kirei ni tamotsu koto ga daiji desu.',
     difficulty: 2
   },
   {
+    category: 'it',
     content: 'スマートフォンのアプリ開発には、iOSならSwift、AndroidならKotlinがよく使われます。',
     furigana: 'スマートフォンのアプリかいはつには、iOSならSwift、AndroidならKotlinがよくつかわれます。',
     romaji: 'sumaato fon no apuri kaihatsu ni wa, iOS nara Swift, Android nara Kotlin ga yoku tsukawa re masu.',
     difficulty: 3
   },
   {
+    category: 'it',
     content: 'サーバーレスアーキテクチャでは、サーバーの管理が不要になり、コードの実行にのみ集中できます。AWSのLambdaが代表的です。',
     furigana: 'サーバーレスアーキテクチャでは、サーバーのかんりがふようになり、コードのじっこうにのみしゅうちゅうできます。AWSのLambdaがだいひょうてきです。',
     romaji: 'saabaaresu aakitekucha de wa, saabaa no kanri ga fuyou ni nari, koodo no jikkou ni nomi shuuchuu deki masu. AWS no Lambda ga daihyouteki desu.',
     difficulty: 4
   },
   {
+    category: 'programming',
     content: '正規表現を使うと文字列のパターンマッチングが可能になります。メールアドレスや電話番号の検証に便利です。',
     furigana: 'せいきひょうげんをつかうともじれつのパターンマッチングがかのうになります。メールアドレスやでんわばんごうのけんしょうにべんりです。',
     romaji: 'seiki hyougen wo tsukau to mojiretsu no pataan matchingu ga kanou ni nari masu. meeru adoresu ya denwa bangou no kenshou ni benri desu.',
     difficulty: 3
   },
   {
+    category: 'it',
     content: 'ブロックチェーンは分散型台帳技術であり、暗号通貨の基盤として知られています。改ざんが極めて困難な仕組みです。',
     furigana: 'ブロックチェーンはぶんさんがただいちょうぎじゅつであり、あんごうつうかのきばんとしてしられています。かいざんがきわめてこんなんなしくみです。',
     romaji: 'burokku cheen wa bunsangata daichou gijutsu de ari, angou tsuuka no kiban toshite shirate i masu. kaizan ga kiwamete konnan na shikumi desu.',
     difficulty: 4
   },
   {
+    category: 'programming',
     content: 'ソートアルゴリズムにはバブルソート、クイックソート、マージソートなどがあります。それぞれ計算量が異なります。',
     furigana: 'ソートアルゴリズムにはバブルソート、クイックソート、マージソートなどがあります。それぞれけいさんりょうがことなります。',
     romaji: 'sooto arugorizumu ni wa baburu sooto, kuikku sooto, maaji sooto nado ga ari masu. sorezore keisanryou ga kotonari masu.',
     difficulty: 3
   },
   {
+    category: 'it',
     content: 'シェルスクリプトを使うと、日常的な作業を自動化できます。bashやzshが一般的に使われるシェルです。',
     furigana: 'シェルスクリプトをつかうと、にちじょうてきなさぎょうをじどうかできます。bashやzshがいっぱんてきにつかわれるシェルです。',
     romaji: 'sheru sukuriputo wo tsukau to, nichijouteki na sagyou wo jidouka deki masu. bash ya zsh ga ippanteki ni tsukawa reru sheru desu.',
     difficulty: 3
   },
   {
+    category: 'programming',
     content: 'コードレビューはチーム全体の品質を向上させます。建設的なフィードバックを心がけ、学びの機会として活用しましょう。',
     furigana: 'コードレビューはチームぜんたいのひんしつをこうじょうさせます。けんせつてきなフィードバックをこころがけ、まなびのきかいとしてかつようしましょう。',
     romaji: 'koodo rebyuu wa chiimu zentai no hinshitsu wo koujou sase masu. kensetsuteki na fiido bakku wo kokorogake, manabi no kikai toshite katsuyou shimashou.',
@@ -1529,6 +1576,8 @@ FROM monthly_sales;`,
 async function seed() {
   const client = await pool.connect();
   try {
+    // 既存DBでは、サーバーより先にここが動くので列を用意しておく
+    await ensureTopicColumns();
     await client.query('BEGIN');
 
     // マイグレーション: typed_chars / duration_ms カラム追加（既存DBに対応）
@@ -1552,13 +1601,15 @@ async function seed() {
     await client.query(`UPDATE topics SET furigana = REPLACE(furigana, 'をになります', 'をにないます') WHERE furigana LIKE '%をになります%'`);
 
     // 日本語お題（重複しないよう content で確認）
-    for (const topic of japaneseTopics) {
+    for (const topic of [...japaneseTopics, ...testSpecTopics]) {
       await client.query(
         `INSERT INTO topics (type, content, furigana, romaji, difficulty)
          SELECT 'japanese', $1, $2, $3, $4
          WHERE NOT EXISTS (SELECT 1 FROM topics WHERE content = $1)`,
         [topic.content, topic.furigana, topic.romaji, topic.difficulty]
       );
+      // 分類がなかった頃に登録されたお題にも付ける（先生が追加したお題は変えない）
+      await client.query(`UPDATE topics SET category = $2 WHERE content = $1 AND NOT custom`, [topic.content, topic.category]);
     }
 
     // コードお題（重複しないよう content で確認）

@@ -15,7 +15,8 @@ vi.mock('../src/db/client', () => ({ pool: { query: (...args: unknown[]) => db.q
 
 import scoresRouter from '../src/routes/scores';
 import topicsRouter, { ensureTopicColumns } from '../src/routes/topics';
-import { suggestFurigana } from '../src/topicInput';
+import { testSpecTopics } from '../src/db/testSpecTopics';
+import { CATEGORIES, parseTopic, suggestFurigana } from '../src/topicInput';
 
 let pg: PGlite;
 let server: Server;
@@ -25,7 +26,7 @@ beforeAll(async () => {
   pg = new PGlite();
   // 列が追加される前からあるDBを再現し、起動時の更新で使えるようになることも確かめる
   const schema = readFileSync(path.join(__dirname, '../src/db/schema.sql'), 'utf8');
-  await pg.exec(schema.replace(/^ {2}(enabled|custom) BOOLEAN.*\n/gm, ''));
+  await pg.exec(schema.replace(/^ {2}(category|enabled|custom) (VARCHAR|BOOLEAN).*\n/gm, ''));
   db.query = async (sql: string, params?: unknown[]) => {
     if (!params) {
       const r = (await pg.exec(sql)).at(-1)!;
@@ -106,6 +107,7 @@ test.each([
   ['ふりがななし', { type: 'japanese', content: '漢字' }, 'ふりがな'],
   ['ふりがなに漢字', { type: 'japanese', content: '漢字', furigana: 'かん字' }, '字'],
   ['言語が不明', { type: 'code', language: 'cobol', content: 'a' }, '言語'],
+  ['分類が不明', { type: 'japanese', category: 'toString', content: 'a', furigana: 'あ' }, '分類'],
   ['長すぎる', { type: 'code', language: 'java', content: 'a'.repeat(1001) }, '1000'],
   ['不正なデータ', { type: 'code', language: 'java', content: { a: 1 } }, '本文'],
 ])('保存できないお題: %s', async (_name, body, reason) => {
@@ -155,4 +157,29 @@ test('CSV: 学生ごとのまとめと1問ごとの記録', async () => {
     '2026-03-01 09:00,bob,対戦,java,"say(""hi""); end",10,80,,0', '',
   ].join('\r\n'));
   expect((await csv('kind=detail&period=today')).split('\r\n')).toHaveLength(2); // 見出しだけ
+});
+
+test('日本語のお題は分類で絞り込め、分類は後から変えられる', async () => {
+  const ja = (content: string, category: string | null) => ({ type: 'japanese', category, content, furigana: 'あ' });
+  const a = (await call('POST', '/topics', ja('テストの話', 'test'))).body;
+  await call('POST', '/topics', ja('分類なし', null));
+  expect((await call('GET', '/topics/random?type=japanese&category=test')).body).toMatchObject({ id: a.id, category: 'test' });
+  expect((await call('GET', '/topics/random?type=japanese&category=spec')).body).toBeNull();
+  expect((await call('PUT', `/topics/${a.id}`, ja('テストの話', 'spec'))).body.category).toBe('spec');
+  expect((await call('GET', '/topics/random?category=spec')).body.id).toBe(a.id);
+
+  await pg.exec(`INSERT INTO users (nickname) VALUES ('a');
+    INSERT INTO scores (user_id, topic_id, mode, wpm, accuracy) SELECT u.id, t.id, 'practice', 1, 100 FROM users u, topics t WHERE t.custom`);
+  const res = await fetch(`${base}/scores/export?kind=detail`, { headers: { 'x-host-pin': 'pin' } });
+  const csv = await res.text();
+  expect(csv).toContain('練習,日本語（仕様書）,テストの話');
+  expect(csv).toContain('練習,日本語,分類なし');
+});
+
+test('テスト・仕様書の標準のお題は、すべて打てる文字だけで書かれている', () => {
+  expect(new Set(testSpecTopics.map((t) => t.content)).size).toBe(testSpecTopics.length);
+  for (const t of testSpecTopics) {
+    expect(CATEGORIES[t.category]).toBeDefined();
+    expect(parseTopic({ type: 'japanese', ...t })).toMatchObject({ content: t.content, furigana: t.furigana });
+  }
 });

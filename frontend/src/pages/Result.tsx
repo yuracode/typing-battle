@@ -1,5 +1,7 @@
 import { useState } from 'react';
 import { BattleRanking } from '../types';
+import TeamBoard, { TeamBadge } from '../components/TeamBoard';
+import { teamStandings, teamName } from '../utils/teams';
 
 interface Props {
   rankings: BattleRanking[];
@@ -22,10 +24,27 @@ export default function Result({ rankings, nickname, onReturnLobby }: Props) {
 
   const myRank = rankings.find((r) => r.nickname === nickname);
 
+  const winners = teamStandings(rankings).filter((t) => t.rank === 1 && t.average > 0);
+
   return (
     <div className="min-h-screen bg-slate-50 dark:bg-slate-900 flex items-center justify-center p-6">
       <div className="bg-white dark:bg-slate-800 rounded-2xl shadow-2xl p-8 w-full max-w-lg space-y-6">
         <h2 className="text-3xl font-bold text-center text-yellow-400">🏆 対戦結果</h2>
+
+        {/* チームの結果 */}
+        {rankings.some((r) => r.team != null) && (
+          <div className="space-y-4">
+            {winners.length > 0 && (
+              <p className="text-2xl font-bold text-center text-slate-900 dark:text-white">
+                {winners.length === 1
+                  ? `🎉 ${teamName(winners[0].team)}の勝ち！`
+                  : `🤝 ${winners.map((t) => teamName(t.team)).join('・')}が同点で1位！`}
+              </p>
+            )}
+            <TeamBoard players={rankings} myTeam={myRank?.team} />
+            <h3 className="font-bold text-slate-700 dark:text-slate-300 border-t border-slate-200 dark:border-slate-700 pt-4">👤 個人の結果</h3>
+          </div>
+        )}
 
         {/* 自分の結果 */}
         {myRank && (
@@ -87,12 +106,13 @@ export default function Result({ rankings, nickname, onReturnLobby }: Props) {
               }`}
             >
               <div className="flex items-center gap-3">
-                <span className="text-xl w-8 text-center">
+                <span className="text-xl w-8 text-center text-slate-700 dark:text-slate-200">
                   {medalEmoji[r.displayRank - 1] ?? `${r.displayRank}`}
                 </span>
                 <span className={`font-semibold ${r.nickname === nickname ? 'text-sky-300' : 'text-slate-900 dark:text-white'}`}>
                   {r.nickname}
                   {r.nickname === nickname && ' 👤'}
+                  <TeamBadge team={r.team} className="ml-2" />
                 </span>
               </div>
               <div className="text-right">

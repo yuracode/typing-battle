@@ -3,8 +3,9 @@ import { Socket } from 'socket.io-client';
 import { Problem, PlayerProgress, BattleRanking } from '../types';
 import TypingInput from '../components/TypingInput';
 import ProgressBar from '../components/ProgressBar';
+import TeamBoard, { TeamBadge } from '../components/TeamBoard';
 import Countdown from '../components/Countdown';
-import TopicFilterBar, { TopicFilterValue, filterToTopicFilter } from '../components/TopicFilter';
+import TopicFilterBar, { TopicFilterValue, filterToTopicFilter, topicLabel } from '../components/TopicFilter';
 import { getHostPin, isHostUrl } from '../utils/hostPin';
 import { useKeyStats } from '../hooks/useKeyStats';
 import { toHiragana } from '../utils/romajiEngine';
@@ -27,6 +28,7 @@ export default function Battle({ socket, nickname, userId, onBack, onFinish }: P
 
   const [phase, setPhase] = useState<Phase>('lobby');
   const [lobbyPlayers, setLobbyPlayers] = useState<PlayerProgress[]>([]);
+  const [teamCount, setTeamCount] = useState(0); // 0 は個人戦
   const [countdown, setCountdown] = useState(3);
   const [topicFilter, setTopicFilter] = useState<TopicFilterValue>('all');
   const [timeLimitSec, setTimeLimitSec] = useState(180);
@@ -56,8 +58,10 @@ export default function Battle({ socket, nickname, userId, onBack, onFinish }: P
       setBattleError(message);
     });
 
-    socket.on('players_update', ({ players: pl }: { players: PlayerProgress[] }) => {
+    socket.on('players_update', ({ players: pl, teamCount: tc }: { players: PlayerProgress[]; teamCount?: number }) => {
       setLobbyPlayers(pl);
+      setTeamCount(tc ?? 0);
+      setBattleError(null);
     });
 
     socket.on('battle_countdown', ({ count }: { count: number }) => {
@@ -65,7 +69,8 @@ export default function Battle({ socket, nickname, userId, onBack, onFinish }: P
       setCountdown(count);
     });
 
-    socket.on('battle_start', ({ topic, totalTopics: tt, timeLimit: tl, elapsedMs = 0 }: { topic: Problem; totalTopics: number; timeLimit: number; elapsedMs?: number }) => {
+    socket.on('battle_start', ({ topic, totalTopics: tt, timeLimit: tl, elapsedMs = 0, players: pl }: { topic: Problem; totalTopics: number; timeLimit: number; elapsedMs?: number; players?: PlayerProgress[] }) => {
+      if (pl) setPlayers(pl);
       setProblem(topic);
       setTotalTopics(tt);
       setCurrentTopicIndex(0);
@@ -124,17 +129,25 @@ export default function Battle({ socket, nickname, userId, onBack, onFinish }: P
   }, [phase]);
 
   const lastProgressRef = useRef<number>(0);
+  const progressTimerRef = useRef<ReturnType<typeof setTimeout>>();
+  useEffect(() => () => clearTimeout(progressTimerRef.current), []);
   const handleProgress = (progress: number, _wpm: number, typedChars: number, mistakes: number) => {
     currentTypingRef.current = { typedChars, mistakes };
-    const now = Date.now();
-    if (now - lastProgressRef.current < 200) return;
-    lastProgressRef.current = now;
-    socket.emit('typing_progress', { progress, typedChars, mistakes });
+    // 送信は0.2秒に1回まで。間に打った分も後から送り、時間切れの直前の打鍵を取りこぼさない
+    clearTimeout(progressTimerRef.current);
+    const send = () => {
+      lastProgressRef.current = Date.now();
+      socket.emit('typing_progress', { progress, typedChars, mistakes });
+    };
+    const wait = lastProgressRef.current + 200 - Date.now();
+    if (wait <= 0) send();
+    else progressTimerRef.current = setTimeout(send, wait);
   };
 
   const handleComplete = (_wpm: number, _accuracy: number, durationMs?: number, mistakes?: number, typedChars?: number) => {
     if (myFinished) return;
     flushKeys();
+    clearTimeout(progressTimerRef.current); // 終えたお題の途中経過を後から送らない
     setMyFinished(true); // 次の問題が届くまで一時的に無効化
     socket.emit('typing_complete', { typedChars: typedChars ?? 0, mistakes: mistakes ?? 0, durationMs: durationMs ?? 0 });
   };
@@ -142,6 +155,7 @@ export default function Battle({ socket, nickname, userId, onBack, onFinish }: P
   const handleSkip = () => {
     if (myFinished) return;
     flushKeys();
+    clearTimeout(progressTimerRef.current);
     setMyFinished(true);
     socket.emit('skip_topic', currentTypingRef.current);
   };
@@ -149,6 +163,8 @@ export default function Battle({ socket, nickname, userId, onBack, onFinish }: P
   const handleStartBattle = () => {
     socket.emit('start_battle', { topicFilter: filterToTopicFilter(topicFilter), timeLimit: timeLimitSec });
   };
+
+  const handleSetTeams = (count: number) => socket.emit('set_teams', { teamCount: count });
 
   const handleForceEnd = () => {
     socket.emit('force_end_battle');
@@ -160,6 +176,17 @@ export default function Battle({ socket, nickname, userId, onBack, onFinish }: P
       ? toHiragana(problem.furigana)
       : problem.content
     : '';
+
+  const isTeamBattle = players.some((p) => p.team != null);
+  const myTeam = (phase === 'battle' ? players : lobbyPlayers).find((p) => p.nickname === nickname)?.team;
+
+  const lobbyCard = (p: PlayerProgress) => (
+    <div key={p.userId} className={`rounded-lg px-3 py-2 text-sm text-center ${
+      p.nickname === nickname ? 'bg-sky-600 text-white font-bold' : 'bg-slate-100 dark:bg-slate-700 text-slate-700 dark:text-slate-300'
+    }`}>
+      {p.nickname === nickname ? '👤 ' : ''}{p.nickname}
+    </div>
+  );
 
   const remaining = Math.max(0, timeLimit - elapsed);
 
@@ -184,6 +211,7 @@ export default function Battle({ socket, nickname, userId, onBack, onFinish }: P
         )}
         <div className="ml-auto text-slate-700 dark:text-slate-300 text-sm">
           ⚔️ <span className="text-emerald-400 font-bold">{nickname}</span>
+          {!isHost && <TeamBadge team={myTeam} className="ml-2" />}
           {isHost && <span className="ml-2 text-xs bg-yellow-600 text-yellow-100 px-2 py-0.5 rounded-full">先生</span>}
         </div>
       </div>
@@ -206,22 +234,28 @@ export default function Battle({ socket, nickname, userId, onBack, onFinish }: P
 
           <div className="space-y-2">
             <p className="text-slate-700 dark:text-slate-300 font-semibold">参加者 ({lobbyPlayers.length}名)</p>
-            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
-              {lobbyPlayers.map((p, i) => (
-                <div key={i} className={`rounded-lg px-3 py-2 text-sm text-center ${
-                  p.nickname === nickname ? 'bg-sky-600 text-white font-bold' : 'bg-slate-100 dark:bg-slate-700 text-slate-700 dark:text-slate-300'
-                }`}>
-                  {p.nickname === nickname ? '👤 ' : ''}{p.nickname}
-                </div>
-              ))}
-            </div>
+            {teamCount > 0 ? (
+              <div className="grid grid-cols-2 sm:grid-flow-col sm:auto-cols-fr sm:grid-cols-none gap-3">
+                {Array.from({ length: teamCount }, (_, team) => {
+                  const members = lobbyPlayers.filter((p) => p.team === team);
+                  return (
+                    <div key={team} className="space-y-2">
+                      <p className="text-sm"><TeamBadge team={team} /> <span className="text-slate-500 dark:text-slate-400">{members.length}名</span></p>
+                      {members.map(lobbyCard)}
+                    </div>
+                  );
+                })}
+              </div>
+            ) : (
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">{lobbyPlayers.map(lobbyCard)}</div>
+            )}
           </div>
 
           {isHost ? (
             <div className="space-y-4">
               <div className="bg-slate-200/60 dark:bg-slate-700/50 rounded-xl p-4 space-y-2">
                 <p className="text-slate-500 dark:text-slate-400 text-xs">テーマを選択（選択したテーマの全問題をシャッフルして出題）</p>
-                <TopicFilterBar value={topicFilter} onChange={setTopicFilter} />
+                <TopicFilterBar withCategories value={topicFilter} onChange={setTopicFilter} />
               </div>
               <div className="bg-slate-200/60 dark:bg-slate-700/50 rounded-xl p-4 space-y-2">
                 <p className="text-slate-500 dark:text-slate-400 text-xs">制限時間を選択</p>
@@ -241,14 +275,43 @@ export default function Battle({ socket, nickname, userId, onBack, onFinish }: P
                   ))}
                 </div>
               </div>
+              <div className="bg-slate-200/60 dark:bg-slate-700/50 rounded-xl p-4 space-y-2">
+                <div className="flex items-center justify-between">
+                  <p className="text-slate-500 dark:text-slate-400 text-xs">対戦の形式を選択（チーム戦は1人あたりの平均打鍵数で競います）</p>
+                  {teamCount > 0 && (
+                    <button onClick={() => handleSetTeams(teamCount)} className="text-xs font-bold text-sky-600 dark:text-sky-400 hover:underline whitespace-nowrap">
+                      🔀 組み直す
+                    </button>
+                  )}
+                </div>
+                <div className="flex gap-2">
+                  {[0, 2, 3, 4].map((count) => (
+                    <button
+                      key={count}
+                      onClick={() => handleSetTeams(count)}
+                      className={`flex-1 text-sm font-bold px-3 py-2 rounded-lg transition-colors ${
+                        teamCount === count
+                          ? 'bg-sky-600 text-white'
+                          : 'text-slate-700 dark:text-white bg-slate-200 dark:bg-slate-600 hover:bg-slate-300 dark:hover:bg-slate-500'
+                      }`}
+                    >
+                      {count === 0 ? '個人戦' : `${count}チーム`}
+                    </button>
+                  ))}
+                </div>
+              </div>
               <button
                 onClick={handleStartBattle}
-                disabled={lobbyPlayers.length === 0}
+                disabled={lobbyPlayers.length < Math.max(1, teamCount)}
                 className="w-full bg-emerald-600 hover:bg-emerald-500 disabled:opacity-40 text-white font-bold py-4 rounded-xl transition-colors text-lg"
               >
                 🚀 対戦スタート！
               </button>
-              <p className="text-slate-400 dark:text-slate-500 text-xs text-center">全員揃ったら「対戦スタート」を押してください</p>
+              <p className="text-slate-400 dark:text-slate-500 text-xs text-center">
+                {lobbyPlayers.length < teamCount
+                  ? `${teamCount}チームに分けるには、参加者が${teamCount}人以上必要です`
+                  : '全員揃ったら「対戦スタート」を押してください'}
+              </p>
             </div>
           ) : (
             <div className="flex justify-center items-center gap-2 text-slate-400 dark:text-slate-500 py-4">
@@ -288,7 +351,8 @@ export default function Battle({ socket, nickname, userId, onBack, onFinish }: P
               </div>
             </div>
             <div className="bg-white dark:bg-slate-800 rounded-2xl p-6">
-              <h3 className="font-bold text-slate-700 dark:text-slate-300 mb-4">🏆 リアルタイム順位</h3>
+              {isTeamBattle && <div className="mb-6"><TeamBoard players={players} myTeam={myTeam} /></div>}
+              <h3 className="font-bold text-slate-700 dark:text-slate-300 mb-4">{isTeamBattle ? '👤 個人の順位' : '🏆 リアルタイム順位'}</h3>
               <ProgressBar players={players} myNickname="" totalTopics={totalTopics} />
             </div>
           </div>
@@ -306,7 +370,7 @@ export default function Battle({ socket, nickname, userId, onBack, onFinish }: P
                   <span className={`text-xs px-2 py-1 rounded-full font-bold ${
                     problem.type === 'japanese' ? 'bg-purple-800 text-purple-200' : 'bg-amber-800 text-amber-200'
                   }`}>
-                    {problem.type === 'japanese' ? '日本語' : problem.language?.toUpperCase()}
+                    {topicLabel(problem)}
                   </span>
                 </div>
                 <div className={`font-mono font-bold text-xl ${remaining <= 10 ? 'text-red-400 animate-pulse' : 'text-sky-400'}`}>
@@ -348,7 +412,8 @@ export default function Battle({ socket, nickname, userId, onBack, onFinish }: P
               </div>
             </div>
             <div className="bg-white dark:bg-slate-800 rounded-2xl p-6">
-              <h3 className="font-bold text-slate-700 dark:text-slate-300 mb-4">🏆 リアルタイム順位</h3>
+              {isTeamBattle && <div className="mb-6"><TeamBoard players={players} myTeam={myTeam} /></div>}
+              <h3 className="font-bold text-slate-700 dark:text-slate-300 mb-4">{isTeamBattle ? '👤 個人の順位' : '🏆 リアルタイム順位'}</h3>
               <ProgressBar players={players} myNickname={nickname} totalTopics={totalTopics} />
             </div>
           </div>

@@ -7,24 +7,26 @@ const router = Router();
 
 /**
  * 既存DBにも列を追加する（起動時に実行）。
- * enabled: 出題するか / custom: 先生が追加したお題か。
+ * category: 日本語の分類 / enabled: 出題するか / custom: 先生が追加したお題か。
  * 標準のお題は起動のたびに seed が入れ直すため、編集・削除はできず非表示だけできる。
  */
 export async function ensureTopicColumns() {
   await pool.query(`
+    ALTER TABLE topics ADD COLUMN IF NOT EXISTS category VARCHAR(20);
     ALTER TABLE topics ADD COLUMN IF NOT EXISTS enabled BOOLEAN NOT NULL DEFAULT TRUE;
     ALTER TABLE topics ADD COLUMN IF NOT EXISTS custom BOOLEAN NOT NULL DEFAULT FALSE;
   `);
 }
 
-// ランダム1件取得（?type=japanese|code  &language=java|javascript|python）
+// ランダム1件取得（?type=japanese|code  &language=java|javascript|python  &category=it|programming|test|spec）
 router.get('/random', async (req, res) => {
   try {
-    const { type, language } = req.query;
+    const { type, language, category } = req.query;
     const conditions: string[] = ['enabled'];
     const params: string[] = [];
     if (type) { conditions.push(`type = $${params.length + 1}`); params.push(type as string); }
     if (language) { conditions.push(`language = $${params.length + 1}`); params.push(language as string); }
+    if (category) { conditions.push(`category = $${params.length + 1}`); params.push(category as string); }
     const result = await pool.query(
       `SELECT * FROM topics WHERE ${conditions.join(' AND ')} ORDER BY RANDOM() LIMIT 1`,
       params
@@ -83,10 +85,10 @@ router.post('/', requireHost, async (req, res) => {
   if ('error' in topic) return res.status(400).json(topic);
   try {
     const { rows } = await pool.query(
-      `INSERT INTO topics (type, language, content, furigana, custom)
-       SELECT $1::varchar, $2::varchar, $3::text, $4::text, TRUE
-       WHERE NOT EXISTS (SELECT 1 FROM topics WHERE content = $3) RETURNING *`,
-      [topic.type, topic.language, topic.content, topic.furigana]
+      `INSERT INTO topics (type, language, category, content, furigana, custom)
+       SELECT $1::varchar, $2::varchar, $3::varchar, $4::text, $5::text, TRUE
+       WHERE NOT EXISTS (SELECT 1 FROM topics WHERE content = $4) RETURNING *`,
+      [topic.type, topic.language, topic.category, topic.content, topic.furigana]
     );
     if (rows.length === 0) return res.status(409).json({ error: DUPLICATE });
     res.status(201).json(rows[0]);
@@ -105,9 +107,9 @@ router.put('/:id', requireHost, async (req, res) => {
     const dup = await pool.query('SELECT 1 FROM topics WHERE content = $1 AND id <> $2', [topic.content, id]);
     if (dup.rows.length > 0) return res.status(409).json({ error: DUPLICATE });
     const { rows } = await pool.query(
-      `UPDATE topics SET type = $2, language = $3, content = $4, furigana = $5
+      `UPDATE topics SET type = $2, language = $3, category = $4, content = $5, furigana = $6
        WHERE id = $1 AND custom RETURNING *`,
-      [id, topic.type, topic.language, topic.content, topic.furigana]
+      [id, topic.type, topic.language, topic.category, topic.content, topic.furigana]
     );
     if (rows.length === 0) return res.status(404).json({ error: '編集できるお題が見つかりません' });
     res.json(rows[0]);

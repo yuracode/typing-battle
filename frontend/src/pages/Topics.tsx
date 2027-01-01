@@ -1,6 +1,6 @@
 import { FormEvent, useEffect, useRef, useState } from 'react';
 import { Topic } from '../types';
-import TopicFilterBar, { TopicFilterValue } from '../components/TopicFilter';
+import TopicFilterBar, { CATEGORIES, matchesFilter, TopicFilterValue, topicLabel } from '../components/TopicFilter';
 import { hostHeaders } from '../utils/hostPin';
 
 interface ManagedTopic extends Topic {
@@ -18,7 +18,7 @@ const LANGUAGES = [
   ['css', 'CSS'], ['typescript', 'TypeScript'], ['sql', 'SQL'],
 ] as const;
 
-const EMPTY = { theme: 'japanese', content: '', furigana: '' };
+const EMPTY = { theme: 'japanese', category: '', content: '', furigana: '' };
 
 /** 先生用API。失敗したときはサーバーの説明を例外にして返す */
 async function api<T>(path: string, method = 'GET', body?: object): Promise<T> {
@@ -67,13 +67,13 @@ export default function Topics({ onBack }: Props) {
 
   useEffect(() => { void run(reload); }, []);
 
-  const resetForm = () => { setForm({ ...EMPTY, theme: form.theme }); setEditingId(null); };
+  const resetForm = () => { setForm({ ...EMPTY, theme: form.theme, category: form.category }); setEditingId(null); };
 
   const handleSubmit = (e: FormEvent) => {
     e.preventDefault();
     void run(async () => {
       const body = isJapanese
-        ? { type: 'japanese', content: form.content, furigana: form.furigana }
+        ? { type: 'japanese', category: form.category || null, content: form.content, furigana: form.furigana }
         : { type: 'code', language: form.theme, content: form.content };
       await (editingId === null ? api('', 'POST', body) : api(`/${editingId}`, 'PUT', body));
       const text = editingId === null ? 'お題を追加しました' : 'お題を保存しました';
@@ -91,7 +91,7 @@ export default function Topics({ onBack }: Props) {
 
   const handleEdit = (t: ManagedTopic) => {
     setEditingId(t.id);
-    setForm({ theme: t.language ?? 'japanese', content: t.content, furigana: t.furigana ?? '' });
+    setForm({ theme: t.language ?? 'japanese', category: t.category ?? '', content: t.content, furigana: t.furigana ?? '' });
     setMessage(null);
     formRef.current?.scrollIntoView?.({ behavior: 'smooth' });
   };
@@ -109,7 +109,7 @@ export default function Topics({ onBack }: Props) {
     return 'お題を削除しました';
   });
 
-  const shown = (topics ?? []).filter((t) => filter === 'all' || (t.language ?? 'japanese') === filter);
+  const shown = (topics ?? []).filter((t) => matchesFilter(t, filter));
   const enabledCount = shown.filter((t) => t.enabled).length;
 
   return (
@@ -134,6 +134,20 @@ export default function Topics({ onBack }: Props) {
               {LANGUAGES.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
             </select>
           </div>
+          {isJapanese && (
+            <div className="space-y-1">
+              <label htmlFor="topic-category" className="block text-sm text-slate-700 dark:text-slate-300">分類</label>
+              <select
+                id="topic-category"
+                value={form.category}
+                onChange={(e) => setForm({ ...form, category: e.target.value })}
+                className={fieldClass}
+              >
+                <option value="">分類なし</option>
+                {CATEGORIES.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+              </select>
+            </div>
+          )}
           <div className="space-y-1">
             <label htmlFor="topic-content" className="block text-sm text-slate-700 dark:text-slate-300">
               本文（1000文字まで）
@@ -188,7 +202,7 @@ export default function Topics({ onBack }: Props) {
         </form>
 
         <div className="bg-white dark:bg-slate-800 rounded-2xl p-6 space-y-4">
-          <TopicFilterBar value={filter} onChange={setFilter} />
+          <TopicFilterBar withCategories value={filter} onChange={setFilter} />
           {topics && (
             <p className="text-sm text-slate-500 dark:text-slate-400">{shown.length}件中 {enabledCount}件を出題中</p>
           )}
@@ -196,7 +210,7 @@ export default function Topics({ onBack }: Props) {
             {shown.map((t) => (
               <li key={t.id} className={`bg-slate-100 dark:bg-slate-700 rounded-lg p-3 space-y-2 ${t.enabled ? '' : 'opacity-60'}`}>
                 <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
-                  <span className="font-bold">{t.language ? t.language.toUpperCase() : '日本語'}</span>
+                  <span className="font-bold">{topicLabel(t)}</span>
                   {t.custom && <span className="text-sky-500 font-bold">追加したお題</span>}
                   {!t.enabled && <span className="text-red-400 font-bold">出題しない</span>}
                   <span className="ml-auto flex gap-2">

@@ -1,4 +1,5 @@
 import { PlayerProgress } from '../types';
+import { TeamBadge } from './TeamBoard';
 
 interface Props {
   players: PlayerProgress[];
@@ -29,12 +30,13 @@ export default function ProgressBar({ players, myNickname, totalTopics = 1 }: Pr
                 {i + 1}位 {p.nickname}
                 {p.nickname === myNickname && ' 👤'}
                 {p.finished && ' ✅'}
+                <TeamBadge team={p.team} className="ml-2" />
               </span>
               <span className="text-slate-500 dark:text-slate-400 text-xs">
                 {totalTopics > 1 && (
                   <span className="mr-2 text-emerald-400 font-bold">{completed}/{totalTopics}問</span>
                 )}
-                {p.typedChars ?? 0} 打
+                {(p.typedChars ?? 0) + (p.currentTypedChars ?? 0)} 打
               </span>
             </div>
             <div className="w-full bg-slate-200 dark:bg-slate-700 rounded-full h-3">
